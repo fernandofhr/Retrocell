@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RetroCell</string>
+    <string name="vigia_descricao">Permite que o RetroCell perceba qual aplicativo foi aberto e volte para o celular antigo quando ele não estiver liberado. O RetroCell não lê o conteúdo da tela e não envia nenhum dado.</string>
+</resources>
