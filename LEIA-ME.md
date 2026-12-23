@@ -21,7 +21,7 @@ Abra esta pasta, espere sincronizar e use **Build > Build APK(s)**.
 
 O RetroCell não pede acessibilidade nem leitura de SMS. Essas permissões fazem o Google Play Protect barrar a instalação de APKs baixados pelo navegador.
 
-A assinatura dos APKs é provisória e fica no cache do GitHub Actions, separada para cada ramificação. Um APK instala por cima de outro da mesma ramificação. Se o Android recusar, desinstale o antigo primeiro.
+A assinatura definitiva fica nos segredos do repositório (`ASSINATURA` e `SENHA_ASSINATURA`), nunca no código. Só um APK com ela é publicado. Sem os segredos, o APK sai com uma assinatura de teste, e para trocar entre os dois é preciso desinstalar.
 
 ## Onde fica cada coisa
 

@@ -1,8 +1,6 @@
 name: Gerar APK
 on:
   push:
-  schedule:
-    - cron: "17 5 */3 * *" # usa a assinatura provisória, para o GitHub não apagá-la por falta de uso
   workflow_dispatch:
 permissions:
   contents: write # para criar a página da versão
@@ -11,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANDROID_USER_HOME: /home/runner/.android
+      # impressão digital da assinatura definitiva; é pública e só serve para conferir
+      DIGITAL: eecbeba28823db4590f2fe94c88504a108a173322a1ccebcdb024aac8aee31b2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,7 +23,15 @@ jobs:
           path: /home/runner/.android/debug.keystore
           key: assinatura-de-teste-v1
       - name: Testar e compilar
+        env:
+          ASSINATURA: ${{ secrets.ASSINATURA }}
+          SENHA_ASSINATURA: ${{ secrets.SENHA_ASSINATURA }}
         run: |
+          if [ -n "$ASSINATURA" ]; then
+            export ARQUIVO_ASSINATURA="$RUNNER_TEMP/assinatura.p12"
+            printf %s "$ASSINATURA" | tr -d '[:space:]' | base64 -d > "$ARQUIVO_ASSINATURA"
+            export SENHA_ASSINATURA="$(printf %s "$SENHA_ASSINATURA" | tr -d '[:space:]')"
+          fi
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug --stacktrace
           ./gradlew assembleRelease --stacktrace
@@ -33,7 +41,12 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           APK=RetroCell.apk
           "$AAPT" dump permissions "$APK"
-          "$(dirname "$AAPT")/apksigner" verify --print-certs "$APK" | grep SHA-256
+          "$(dirname "$AAPT")/apksigner" verify --print-certs "$APK" | grep SHA-256 | tee assinatura.txt
+          if grep -q "$DIGITAL" assinatura.txt; then
+            echo "DEFINITIVA=sim" >> "$GITHUB_ENV"
+          else
+            echo "::warning::APK com assinatura de teste. Ele não será publicado."
+          fi
           # estas fazem o Play Protect barrar a instalação fora da Play Store
           if "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -E 'READ_SMS|RECEIVE_SMS|BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE'; then
             echo "Permissão que o Play Protect barra"; exit 1
@@ -43,7 +56,7 @@ jobs:
           name: RetroCell-apk
           path: RetroCell.apk
       - name: Publicar versão nova
-        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        if: github.ref == 'refs/heads/main' && env.DEFINITIVA == 'sim'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

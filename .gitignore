@@ -5,3 +5,6 @@ local.properties
 *.iml
 *.jks
 *.keystore
+*.p12
+assinatura.txt
+RetroCell.apk

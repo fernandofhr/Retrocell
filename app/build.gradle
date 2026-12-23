@@ -10,14 +10,27 @@ android {
         applicationId "br.com.retrocell"
         minSdk 29
         targetSdk 36
-        versionCode 9
-        versionName "0.9.0"
+        versionCode 10
+        versionName "0.9.1"
+    }
+
+    // A chave definitiva vem dos segredos do GitHub. Sem ela, o APK sai com a de teste e não é publicado.
+    def chave = System.getenv("ARQUIVO_ASSINATURA")
+    signingConfigs {
+        definitiva {
+            if (chave) {
+                storeFile file(chave)
+                storeType "pkcs12"
+                storePassword System.getenv("SENHA_ASSINATURA")
+                keyAlias "retrocell"
+                keyPassword System.getenv("SENHA_ASSINATURA")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // assinatura provisória, guardada no cache do GitHub Actions
-            signingConfig signingConfigs.debug
+            signingConfig chave ? signingConfigs.definitiva : signingConfigs.debug
         }
     }
 
