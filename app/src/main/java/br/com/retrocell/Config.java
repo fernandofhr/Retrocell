@@ -44,11 +44,14 @@ final class Config {
     boolean vivaVoz() { return p.getBoolean("vivaVoz", false); }
     void vivaVoz(boolean v) { p.edit().putBoolean("vivaVoz", v).apply(); }
 
-    boolean silenciar() { return p.getBoolean("silenciar", false); }
+    boolean silenciar() { return p.getBoolean("silenciar", true); }
     void silenciar(boolean v) { p.edit().putBoolean("silenciar", v).apply(); }
 
     boolean somDasTeclas() { return p.getBoolean("somDasTeclas", false); }
     void somDasTeclas(boolean v) { p.edit().putBoolean("somDasTeclas", v).apply(); }
+
+    boolean pediuSilencio() { return p.getBoolean("pediuSilencio", false); }
+    void marcarPedidoDeSilencio() { p.edit().putBoolean("pediuSilencio", true).apply(); }
 
     boolean pediuBateria() { return p.getBoolean("pediuBateria", false); }
     void marcarPedidoDeBateria() { p.edit().putBoolean("pediuBateria", true).apply(); }

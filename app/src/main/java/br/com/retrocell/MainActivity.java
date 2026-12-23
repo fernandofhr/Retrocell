@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
             FUNDO = 0xFFDCE5EC, LARANJA = 0xFFF4743B, BRANCO = 0xFFFFFFFF;
     private static final int CHEIO = ViewGroup.LayoutParams.MATCH_PARENT, JUSTO = ViewGroup.LayoutParams.WRAP_CONTENT;
 
-    private static final int PEDIDO_BATERIA = 7;
+    private static final int PEDIDO_BATERIA = 7, PEDIDO_SILENCIO = 8;
 
     private static final class App {
         String pacote, nome, motivo;
@@ -87,7 +87,8 @@ public final class MainActivity extends Activity {
         conteudo.setOrientation(LinearLayout.VERTICAL);
         rolagem.addView(conteudo);
         rolagem.setOnApplyWindowInsetsListener((v, i) -> {
-            conteudo.setPadding(dp(24), margem(i, true) + dp(24), dp(24), margem(i, false) + dp(24));
+            rolagem.setPadding(0, margem(i, true), 0, 0); // o conteúdo não passa por baixo da barra de status
+            conteudo.setPadding(dp(24), dp(24), dp(24), margem(i, false) + dp(24));
             return i;
         });
         setContentView(rolagem);
@@ -116,7 +117,9 @@ public final class MainActivity extends Activity {
         boolean vigia = VigiaService.permissoesOk(this);
         if (habilitando && vigia) {
             habilitando = false;
-            guardarModo();
+            desenhar();
+            ligarVigia(); // segue para os pedidos opcionais
+            return;
         }
         if (querSilencio) {
             querSilencio = false;
@@ -169,9 +172,14 @@ public final class MainActivity extends Activity {
         por(texto("Ligação, SMS, câmera, galeria, calculadora e cobrinha já vêm liberados.", 14, normal, SUAVE), 10);
 
         por(titulo("Extras", ""), 26);
-        por(chave("Silenciar notificações no período",
-                "Ligações e alarmes continuam tocando. Mensagens, inclusive do WhatsApp, chegam sem som.",
-                config.silenciar() && Silencio.pode(this), this::trocarSilencio), 10);
+        boolean silencio = config.silenciar() && Silencio.pode(this);
+        por(chave("Som só dos aplicativos liberados",
+                "Redes sociais e outros chegam sem som. Ligações, alarmes e mensagens do WhatsApp de quem está "
+                        + "nos seus contatos continuam tocando.",
+                silencio, this::trocarSilencio), 10);
+        if (silencio && !apps.isEmpty()) {
+            por(ligacao("Liberar todo o som dos meus aplicativos", v -> explicarExcecoes()), 0);
+        }
         por(chave("Som das teclas", "Toque de teclado antigo. Não toca com o celular no silencioso.",
                 config.somDasTeclas(), v -> {
                     config.somDasTeclas(v);
@@ -294,6 +302,20 @@ public final class MainActivity extends Activity {
         }
         config.silenciar(sim);
         desenhar();
+    }
+
+    private void explicarExcecoes() {
+        List<String> nomes = new ArrayList<>();
+        for (String p : appsInstalados()) nomes.add(String.valueOf(Regras.nome(this, p)));
+        new AlertDialog.Builder(this)
+                .setTitle("Liberar todo o som")
+                .setMessage("Só o próprio celular pode liberar um aplicativo por completo. Faça uma vez:\n\n"
+                        + "1. Na próxima tela, procure \"Notificações de apps\" ou \"Apps\", nas exceções do Não perturbe.\n"
+                        + "2. Adicione: " + String.join(", ", nomes) + ".\n\n"
+                        + "Assim, mensagens de quem não está nos seus contatos também tocam.")
+                .setPositiveButton("Abrir", (d, w) -> abrir(Silencio.excecoes()))
+                .setNegativeButton("Agora não", null)
+                .show();
     }
 
     private boolean bateriaLiberada() {
@@ -425,7 +447,9 @@ public final class MainActivity extends Activity {
             GradientDrawable g = caixa(FUNDO, 14);
             g.setStroke(dp(2), 0xFF5B6C7D, dp(6), dp(4));
             l.setBackground(g);
-            l.addView(texto("+", 30, media, AZUL));
+            TextView mais = texto("+", 30, media, AZUL);
+            mais.setGravity(Gravity.CENTER);
+            l.addView(mais);
         } else {
             l.setBackground(toque(BRANCO, 14));
             ImageView i = new ImageView(this);
@@ -625,6 +649,11 @@ public final class MainActivity extends Activity {
             explicarPermissao();
             return;
         }
+        if (config.silenciar() && !Silencio.pode(this) && !config.pediuSilencio()) {
+            config.marcarPedidoDeSilencio();
+            explicarSilencio();
+            return;
+        }
         if (!bateriaLiberada() && !config.pediuBateria()) {
             config.marcarPedidoDeBateria();
             try {
@@ -643,6 +672,25 @@ public final class MainActivity extends Activity {
         super.onActivityResult(codigo, resultado, dados);
         // qualquer que seja a resposta; o onResume, logo depois, abre o aparelho se já for a hora
         if (codigo == PEDIDO_BATERIA) guardarModo();
+        if (codigo == PEDIDO_SILENCIO) ligarVigia();
+    }
+
+    private void explicarSilencio() {
+        new AlertDialog.Builder(this)
+                .setTitle("Som só dos liberados")
+                .setMessage("Durante o modo retrô, o RetroCell pode deixar as redes sociais sem som. "
+                        + "Ligações e alarmes continuam tocando.\n\n"
+                        + "Na próxima tela, procure RetroCell, permita e volte. É opcional.")
+                .setCancelable(false)
+                .setPositiveButton("Permitir", (d, w) -> {
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), PEDIDO_SILENCIO);
+                    } catch (ActivityNotFoundException e) {
+                        ligarVigia();
+                    }
+                })
+                .setNegativeButton("Pular", (d, w) -> ligarVigia())
+                .show();
     }
 
     private void guardarModo() {

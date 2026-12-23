@@ -23,7 +23,7 @@ O que mudou em cada versão está na [página de versões](https://github.com/fe
 
 Quando chega a hora, a tela vira um celular antigo, com visor verde e teclas. No fim do período, tudo volta ao normal sozinho.
 
-Para focar na hora, use **Começar agora** e escolha de 30 minutos a 4 horas. O RetroCell também pode silenciar as notificações no período e mostra quanto tempo você passou no modo retrô nos últimos 7 dias.
+Para focar na hora, use **Começar agora** e escolha de 30 minutos a 4 horas. Durante o período, as redes sociais ficam sem som, e o RetroCell mostra quanto tempo você passou no modo retrô nos últimos 7 dias.
 
 ## O que tem no celular antigo
 
