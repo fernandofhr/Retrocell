@@ -32,6 +32,8 @@ Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo insta
 | `RetroActivity` | O celular antigo |
 | `VisorView`, `TeclaView`, `Icones` | Desenho do visor e das teclas |
 | `VigiaService` | Percebe o aplicativo aberto e volta para o celular antigo |
+| `Aparelho` | Monta o corpo do celular antigo |
+| `ChamadaRetro` | Tela de chamada por cima da original |
 | `Cortina` | Cobre a tela original enquanto o RetroCell volta |
 | `Regras` | Listas de aplicativos bloqueados e liberados |
 | `Agenda` | Contas de dias e horários |

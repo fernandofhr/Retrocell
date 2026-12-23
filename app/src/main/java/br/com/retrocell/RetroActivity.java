@@ -11,9 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -24,15 +22,12 @@ import android.os.SystemClock;
 import android.provider.Telephony;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -45,13 +40,12 @@ import java.util.Random;
 import java.util.Set;
 
 /** O celular antigo. */
-public final class RetroActivity extends Activity {
+public final class RetroActivity extends Activity implements Aparelho.Comandos {
     /** O VigiaService consulta para saber se o aparelho já está na tela. */
     static boolean visivel;
 
     private enum Tela { INICIO, LIGAR, CONTATOS, SMS_MENU, SMS_PARA, SMS_ESCREVER, CAMERA, COBRA, SAIR }
 
-    private static final int FUNDO = 0xFF27405E, TINTA = 0xFF14202E;
     private static final Set<String> EMERGENCIA =
             new HashSet<>(Arrays.asList("190", "191", "192", "193", "199", "112", "911"));
 
@@ -64,7 +58,6 @@ public final class RetroActivity extends Activity {
 
     private Config config;
     private float u;
-    private Typeface media, negrito;
     private FrameLayout raiz, moldura;
     /** Saída legítima: um aplicativo liberado, uma ligação ou um pedido de permissão. */
     private boolean saidaPermitida;
@@ -76,6 +69,8 @@ public final class RetroActivity extends Activity {
     private Tela depoisDoContato = Tela.LIGAR;
     private int selecionado;
     private String numero = "", nomeDestino = "", status = "", avisoCamera = "";
+    private String destinoDaLigacao = "";
+    private boolean pediuTela;
     private int partesPendentes;
     private List<String> apps = new ArrayList<>();
     private List<VisorView.Item> menu = new ArrayList<>();
@@ -127,8 +122,6 @@ public final class RetroActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         config = new Config(this);
-        media = getResources().getFont(R.font.rubik_medium);
-        negrito = getResources().getFont(R.font.rubik_bold);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
 
         IntentFilter f = new IntentFilter(Mensagens.ACAO_ENVIADO);
@@ -136,7 +129,7 @@ public final class RetroActivity extends Activity {
         else registerReceiver(envio, f);
 
         raiz = new FrameLayout(this);
-        raiz.setBackgroundColor(FUNDO);
+        raiz.setBackgroundColor(Aparelho.FUNDO);
         setContentView(raiz);
         // monta quando o tamanho real da tela é conhecido
         raiz.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
@@ -152,113 +145,13 @@ public final class RetroActivity extends Activity {
                 ? margens.getDisplayCutout().getSafeInsetTop() : 0;
         float largura = raiz.getWidth(), altura = raiz.getHeight() - topo;
         if (largura <= 0 || altura <= 0) return;
-        u = Math.min(largura / 390f, altura / 760f);
-
-        LinearLayout corpo = new LinearLayout(this);
-        corpo.setOrientation(LinearLayout.VERTICAL);
-        corpo.setPadding(px(24), topo + px(14), px(24), px(6));
-        raiz.addView(corpo, new FrameLayout.LayoutParams(px(390),
-                FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
-
-        TextView nome = new TextView(this);
-        nome.setText(R.string.app_name);
-        nome.setTextColor(0xFFDCE5EC);
-        nome.setTypeface(negrito);
-        nome.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 17 * u);
-        nome.setGravity(Gravity.CENTER);
-        corpo.addView(nome, linha(30, 0));
-
-        moldura = new FrameLayout(this);
-        visor = new VisorView(this, u, media, negrito, i -> {
-            selecionado = i;
-            ok();
-        });
-        moldura.addView(visor);
-        LinearLayout.LayoutParams lv = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        lv.topMargin = px(6);
-        corpo.addView(moldura, lv);
-
-        corpo.addView(comandos(), linha(144, 14));
-        String[][] teclas = {{"1", ".,?"}, {"2", "abc"}, {"3", "def"}, {"4", "ghi"}, {"5", "jkl"}, {"6", "mno"},
-                {"7", "pqrs"}, {"8", "tuv"}, {"9", "wxyz"}, {"*", ""}, {"0", "espaço"}, {"#", ""}};
-        for (int l = 0; l < 4; l++) {
-            LinearLayout fila = new LinearLayout(this);
-            for (int k = 0; k < 3; k++) {
-                String[] t = teclas[l * 3 + k];
-                TeclaView v = new TeclaView(this, u, "Tecla " + t[0], () -> tecla(t[0].charAt(0)))
-                        .fundo(0xFFE9EEF2, 12).sombra().texto(t[0], 25, negrito).letras(t[1], media);
-                if (t[0].equals("0")) v.setOnLongClickListener(x -> mais());
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-                if (k > 0) p.leftMargin = px(8);
-                fila.addView(v, p);
-            }
-            corpo.addView(fila, linha(53, l == 0 ? 14 : 6));
-        }
-
-        // faixa da saída de emergência
-        FrameLayout base = new FrameLayout(this);
-        View risco = new View(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF7F95AB);
-        g.setCornerRadius(3 * u);
-        risco.setBackground(g);
-        base.addView(risco, new FrameLayout.LayoutParams(px(120), px(5), Gravity.CENTER));
-        base.setContentDescription("Saída de emergência: passe o dedo aqui 10 vezes");
-        faixa = base;
-        corpo.addView(base, linha(48, 0));
-
+        Aparelho a = new Aparelho(this, raiz, topo, this);
+        u = a.u;
+        moldura = a.moldura;
+        visor = a.visor;
+        faixa = a.faixa;
         carregarMenu();
         ir(tela);
-    }
-
-    private View comandos() {
-        LinearLayout fila = new LinearLayout(this);
-        LinearLayout esq = coluna(
-                new TeclaView(this, u, "Apagar", this::apagar).fundo(0xFFB7C6D3, 26, 10, 10, 10).texto("Apagar", 15, media),
-                new TeclaView(this, u, "Ligar", this::verde).fundo(0xFF7CCB8B, 10, 10, 10, 26).icone(Icones.FONE));
-        LinearLayout dir = coluna(
-                new TeclaView(this, u, "Voltar", this::voltar).fundo(0xFFB7C6D3, 10, 26, 10, 10).texto("Voltar", 15, media),
-                new TeclaView(this, u, "Ir para o início", () -> ir(Tela.INICIO)).fundo(0xFFEF7F78, 10, 10, 26, 10).icone(Icones.DESLIGAR));
-
-        FrameLayout setas = new FrameLayout(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(TINTA);
-        g.setCornerRadius(30 * u);
-        setas.setBackground(g);
-        int todo = FrameLayout.LayoutParams.MATCH_PARENT;
-        setas.addView(new TeclaView(this, u, "Cima", () -> mover(0, -1)).seta(0), new FrameLayout.LayoutParams(todo, px(46), Gravity.TOP));
-        setas.addView(new TeclaView(this, u, "Baixo", () -> mover(0, 1)).seta(2), new FrameLayout.LayoutParams(todo, px(46), Gravity.BOTTOM));
-        setas.addView(new TeclaView(this, u, "Esquerda", () -> mover(-1, 0)).seta(3), new FrameLayout.LayoutParams(px(46), px(52), Gravity.START | Gravity.CENTER_VERTICAL));
-        setas.addView(new TeclaView(this, u, "Direita", () -> mover(1, 0)).seta(1), new FrameLayout.LayoutParams(px(46), px(52), Gravity.END | Gravity.CENTER_VERTICAL));
-        setas.addView(new TeclaView(this, u, "OK", this::ok).fundo(0xFFF4743B, 14).texto("OK", 19, negrito), new FrameLayout.LayoutParams(px(54), px(52), Gravity.CENTER));
-
-        fila.addView(esq, new LinearLayout.LayoutParams(px(84), todo));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, todo, 1);
-        p.leftMargin = p.rightMargin = px(14);
-        fila.addView(setas, p);
-        fila.addView(dir, new LinearLayout.LayoutParams(px(84), todo));
-        return fila;
-    }
-
-    private LinearLayout coluna(View cima, View baixo) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        LinearLayout.LayoutParams b = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        b.topMargin = px(8);
-        c.addView(cima, a);
-        c.addView(baixo, b);
-        return c;
-    }
-
-    private LinearLayout.LayoutParams linha(float altura, float margem) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(altura));
-        p.topMargin = px(margem);
-        return p;
-    }
-
-    private int px(float v) {
-        return Math.round(v * u);
     }
 
     // ---------- vida da tela ----------
@@ -412,6 +305,10 @@ public final class RetroActivity extends Activity {
         return true;
     }
 
+    static int contagemDaSaida() {
+        return saida.contagem(SystemClock.elapsedRealtime());
+    }
+
     private void passadaDeDedo() {
         if (contarPassada(this, 150)) {
             sair(null);
@@ -459,7 +356,8 @@ public final class RetroActivity extends Activity {
         mostrar();
     }
 
-    private void voltar() {
+    @Override
+    public void voltar() {
         switch (tela) {
             case SMS_PARA: ir(Tela.SMS_MENU); break;
             case SMS_ESCREVER: ir(Tela.SMS_PARA); break;
@@ -468,10 +366,11 @@ public final class RetroActivity extends Activity {
         }
     }
 
-    private void ok() {
+    @Override
+    public void ok() {
         switch (tela) {
             case INICIO: abrirDoMenu(); break;
-            case LIGAR: ligar(numero); break;
+            case LIGAR: ligar(numero, numero); break;
             case CONTATOS: escolherContato(); break;
             case SMS_MENU:
                 if (selecionado == 0) novaMensagem();
@@ -520,7 +419,8 @@ public final class RetroActivity extends Activity {
         }
     }
 
-    private void mover(int x, int y) {
+    @Override
+    public void mover(int x, int y) {
         switch (tela) {
             case INICIO: {
                 int novo = selecionado + x + y * 2;
@@ -558,7 +458,8 @@ public final class RetroActivity extends Activity {
         mostrar();
     }
 
-    private void tecla(char k) {
+    @Override
+    public void tecla(char k) {
         int d = k >= '0' && k <= '9' ? k - '0' : -1;
         switch (tela) {
             case INICIO:
@@ -590,14 +491,16 @@ public final class RetroActivity extends Activity {
         mostrar();
     }
 
-    private boolean mais() {
+    @Override
+    public boolean seguraZero() {
         if (tela != Tela.LIGAR && tela != Tela.SMS_PARA) return false;
         if (numero.isEmpty()) numero = "+";
         mostrar();
         return true;
     }
 
-    private void apagar() {
+    @Override
+    public void apagar() {
         if (tela == Tela.LIGAR || tela == Tela.SMS_PARA) {
             if (!numero.isEmpty()) numero = numero.substring(0, numero.length() - 1);
         } else if (tela == Tela.SMS_ESCREVER) {
@@ -606,9 +509,22 @@ public final class RetroActivity extends Activity {
         mostrar();
     }
 
-    private void verde() {
-        if (tela == Tela.LIGAR) ligar(numero);
-        else if (tela == Tela.CONTATOS && selecionado < contatos.size()) ligar(contatos.get(selecionado).numero);
+    @Override
+    public void item(int indice) {
+        selecionado = indice;
+        ok();
+    }
+
+    @Override
+    public void vermelho() {
+        ir(Tela.INICIO);
+    }
+
+    @Override
+    public void verde() {
+        if (ChamadaRetro.emCurso) ChamadaRetro.telaNormal(this);
+        else if (tela == Tela.LIGAR) ligar(numero, numero);
+        else if (tela == Tela.CONTATOS && selecionado < contatos.size()) ligar(contatos.get(selecionado).numero, contatos.get(selecionado).nome);
         else {
             numero = "";
             ir(Tela.LIGAR);
@@ -617,16 +533,22 @@ public final class RetroActivity extends Activity {
 
     // ---------- ligação e contatos ----------
 
-    private void ligar(String destino) {
+    private void ligar(String destino, String nome) {
         if (destino.isEmpty()) return;
         numero = destino;
+        destinoDaLigacao = nome;
         Uri tel = Uri.fromParts("tel", destino, null);
         // o Android não deixa discar emergência direto: abre o telefone com o número pronto
         boolean direto = !emergencia(destino);
-        if (direto && !Mensagens.pode(this, Manifest.permission.CALL_PHONE)) {
-            pedir(new String[]{Manifest.permission.CALL_PHONE}, 1);
+        boolean faltaTela = !Mensagens.pode(this, Manifest.permission.READ_PHONE_STATE)
+                || !Mensagens.pode(this, Manifest.permission.ANSWER_PHONE_CALLS);
+        if (direto && (!Mensagens.pode(this, Manifest.permission.CALL_PHONE) || (faltaTela && !pediuTela))) {
+            pediuTela = true; // a tela de chamada retrô é opcional: pede uma vez e liga assim mesmo
+            pedir(new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.ANSWER_PHONE_CALLS}, 1);
             return;
         }
+        if (direto) ChamadaRetro.vaiLigar(this, nome);
         try {
             startActivity(new Intent(direto ? Intent.ACTION_CALL : Intent.ACTION_DIAL, tel)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -676,7 +598,7 @@ public final class RetroActivity extends Activity {
             nomeDestino = c.nome;
             ir(Tela.SMS_ESCREVER);
         } else {
-            ligar(c.numero);
+            ligar(c.numero, c.nome);
         }
     }
 
@@ -786,7 +708,7 @@ public final class RetroActivity extends Activity {
             status = "Sem permissão para esta função";
             avisoCamera = "Sem permissão";
         } else if (codigo == 1) {
-            ligar(numero);
+            ligar(numero, destinoDaLigacao);
         } else if (codigo == 2) {
             abrirContatos();
         } else if (codigo == 5 && tela == Tela.CAMERA) {
@@ -820,7 +742,7 @@ public final class RetroActivity extends Activity {
                 visor.itens = menu;
                 visor.emGrade = true;
                 visor.dicaEsq = "OK Abrir";
-                visor.dicaDir = "";
+                visor.dicaDir = ChamadaRetro.emCurso ? "Verde: chamada" : "";
                 break;
             case LIGAR:
                 visor.titulo = "Ligação";
