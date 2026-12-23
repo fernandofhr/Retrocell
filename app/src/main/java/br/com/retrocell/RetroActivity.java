@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Telephony;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -45,7 +46,7 @@ public final class RetroActivity extends Activity {
     /** O VigiaService consulta para saber se o aparelho já está na tela. */
     static boolean visivel;
 
-    private enum Tela { INICIO, LIGAR, CONTATOS, SMS_LISTA, SMS_LER, SMS_PARA, SMS_ESCREVER, CAMERA, COBRA, SAIR }
+    private enum Tela { INICIO, LIGAR, CONTATOS, SMS_MENU, SMS_PARA, SMS_ESCREVER, CAMERA, COBRA, SAIR }
 
     private static final int FUNDO = 0xFF27405E, TINTA = 0xFF14202E;
     private static final Set<String> EMERGENCIA =
@@ -71,9 +72,7 @@ public final class RetroActivity extends Activity {
     private int partesPendentes;
     private List<String> apps = new ArrayList<>();
     private List<VisorView.Item> menu = new ArrayList<>();
-    private List<Mensagens.Sms> mensagens = Collections.emptyList();
     private List<Mensagens.Contato> contatos = Collections.emptyList();
-    private Mensagens.Sms aberta;
     private boolean carregando;
     private int pedido;
 
@@ -398,9 +397,8 @@ public final class RetroActivity extends Activity {
 
     private void voltar() {
         switch (tela) {
-            case SMS_LER: ir(Tela.SMS_LISTA); break;
-            case SMS_PARA: ir(Tela.SMS_LISTA); break;
-            case SMS_ESCREVER: ir(aberta != null ? Tela.SMS_LER : Tela.SMS_PARA); break;
+            case SMS_PARA: ir(Tela.SMS_MENU); break;
+            case SMS_ESCREVER: ir(Tela.SMS_PARA); break;
             case CONTATOS: ir(depoisDoContato); break;
             default: ir(Tela.INICIO); break;
         }
@@ -411,19 +409,9 @@ public final class RetroActivity extends Activity {
             case INICIO: abrirDoMenu(); break;
             case LIGAR: ligar(numero); break;
             case CONTATOS: escolherContato(); break;
-            case SMS_LISTA:
-                if (selecionado == 0) {
-                    novaMensagem();
-                } else if (selecionado <= mensagens.size()) {
-                    aberta = mensagens.get(selecionado - 1);
-                    ir(Tela.SMS_LER);
-                }
-                break;
-            case SMS_LER:
-                numero = aberta.numero;
-                nomeDestino = aberta.nome;
-                digitacao.limpar();
-                ir(Tela.SMS_ESCREVER);
+            case SMS_MENU:
+                if (selecionado == 0) novaMensagem();
+                else abrirRecebidas();
                 break;
             case SMS_PARA:
                 if (!numero.isEmpty()) {
@@ -453,7 +441,7 @@ public final class RetroActivity extends Activity {
             numero = "";
             ir(Tela.LIGAR);
         } else if (i == 1) {
-            abrirSms();
+            ir(Tela.SMS_MENU);
         } else if (i == 2) {
             avisoCamera = "";
             ir(Tela.CAMERA);
@@ -478,8 +466,8 @@ public final class RetroActivity extends Activity {
             case CONTATOS:
                 rolar(y, contatos.size());
                 break;
-            case SMS_LISTA:
-                rolar(y, mensagens.size() + 1);
+            case SMS_MENU:
+                rolar(y, 2);
                 break;
             case LIGAR:
             case SMS_PARA:
@@ -557,7 +545,6 @@ public final class RetroActivity extends Activity {
     private void verde() {
         if (tela == Tela.LIGAR) ligar(numero);
         else if (tela == Tela.CONTATOS && selecionado < contatos.size()) ligar(contatos.get(selecionado).numero);
-        else if (tela == Tela.SMS_LER) ligar(aberta.numero);
         else {
             numero = "";
             ir(Tela.LIGAR);
@@ -645,30 +632,28 @@ public final class RetroActivity extends Activity {
 
     // ---------- SMS ----------
 
-    private void abrirSms() {
-        aberta = null;
-        ir(Tela.SMS_LISTA);
-        if (!Mensagens.pode(this, Manifest.permission.READ_SMS)) {
-            mensagens = Collections.emptyList();
-            requestPermissions(new String[]{Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS}, 3);
-            return;
+    /** As mensagens recebidas abrem no aplicativo de SMS do celular, que fica sempre liberado. */
+    private void abrirRecebidas() {
+        String pacote = Telephony.Sms.getDefaultSmsPackage(this);
+        Intent abrir = pacote == null ? null : getPackageManager().getLaunchIntentForPackage(pacote);
+        if (abrir != null) startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        else Toast.makeText(this, "Nenhum aplicativo de SMS encontrado", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Sem permissão para enviar direto, o texto segue pronto para o aplicativo de SMS do celular. */
+    private void enviarPeloAplicativo() {
+        Intent i = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", numero, null))
+                .putExtra("sms_body", digitacao.texto.toString().trim())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+            digitacao.limpar();
+        } catch (ActivityNotFoundException e) {
+            status = "Nenhum aplicativo de SMS encontrado";
         }
-        carregando = true;
-        int meu = ++pedido;
-        new Thread(() -> {
-            List<Mensagens.Sms> lista = Mensagens.recebidas(getApplicationContext(), 40);
-            runOnUiThread(() -> {
-                if (meu != pedido) return;
-                mensagens = lista;
-                carregando = false;
-                mostrar();
-            });
-        }).start();
-        mostrar();
     }
 
     private void novaMensagem() {
-        aberta = null;
         numero = "";
         nomeDestino = "";
         digitacao.limpar();
@@ -730,17 +715,16 @@ public final class RetroActivity extends Activity {
         super.onRequestPermissionsResult(codigo, permissoes, respostas);
         if (respostas.length == 0) return;
         boolean sim = respostas[0] == PackageManager.PERMISSION_GRANTED;
-        if (!sim) {
+        if (codigo == 4) {
+            if (sim) enviarSms();
+            else enviarPeloAplicativo();
+        } else if (!sim) {
             status = "Sem permissão para esta função";
             avisoCamera = "Sem permissão";
         } else if (codigo == 1) {
             ligar(numero);
         } else if (codigo == 2) {
             abrirContatos();
-        } else if (codigo == 3) {
-            abrirSms();
-        } else if (codigo == 4) {
-            enviarSms();
         } else if (codigo == 5 && tela == Tela.CAMERA) {
             avisoCamera = "";
             abrirCamera();
@@ -792,21 +776,12 @@ public final class RetroActivity extends Activity {
                     visor.dicaEsq = depoisDoContato == Tela.SMS_PARA ? "OK Escolher" : "OK Ligar";
                 }
                 break;
-            case SMS_LISTA:
-                visor.titulo = carregando ? "Carregando..." : "SMS";
-                visor.itens = new ArrayList<>();
-                visor.itens.add(new VisorView.Item("Escrever nova", "", Icones.CARTA, null));
-                for (Mensagens.Sms m : mensagens) {
-                    visor.itens.add(new VisorView.Item(m.nome, m.texto.replace('\n', ' '), null, null));
-                }
-                visor.dicaEsq = "OK Abrir";
-                break;
-            case SMS_LER:
+            case SMS_MENU:
                 visor.titulo = "SMS";
-                visor.cabecalho = aberta.nome;
-                visor.contador = DateFormat.format("dd/MM HH:mm", aberta.data).toString();
-                visor.corpo = aberta.texto;
-                visor.dicaEsq = "OK Responder";
+                visor.itens = new ArrayList<>();
+                visor.itens.add(new VisorView.Item("Escrever mensagem", "", Icones.CARTA, null));
+                visor.itens.add(new VisorView.Item("Ver recebidas", "", Icones.CARTA, null));
+                visor.dicaEsq = "OK Abrir";
                 break;
             case SMS_PARA:
                 visor.titulo = "SMS";

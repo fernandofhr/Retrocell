@@ -1,6 +1,5 @@
 package br.com.retrocell;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -8,7 +7,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.provider.AlarmClock;
-import android.provider.Settings;
 import android.provider.Telephony;
 import android.telecom.TelecomManager;
 import android.view.inputmethod.InputMethodInfo;
@@ -114,17 +112,6 @@ final class Regras {
         if (navegadores.contains(pacote)) return "Navegador (abre redes sociais)";
         if (CONTORNOS.contains(pacote)) return "Permite burlar o RetroCell";
         return null;
-    }
-
-    static boolean vigiaLigado(Context c) {
-        String lista = Settings.Secure.getString(c.getContentResolver(),
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (lista == null) return false;
-        ComponentName vigia = new ComponentName(c, VigiaService.class);
-        for (String s : lista.split(":")) {
-            if (vigia.equals(ComponentName.unflattenFromString(s))) return true;
-        }
-        return false;
     }
 
     static CharSequence nome(Context c, String pacote) {

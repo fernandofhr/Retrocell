@@ -1,39 +1,22 @@
 package br.com.retrocell;
 
-import android.Manifest;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.net.Uri;
 import android.os.Build;
 import android.provider.ContactsContract;
-import android.provider.Telephony;
 import android.telephony.SmsManager;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-/** Agenda de contatos e SMS do próprio celular. Chamar fora da linha principal, exceto enviar(). */
+/** Contatos e envio de SMS. Chamar contatos() fora da linha principal. */
 final class Mensagens {
     static final String ACAO_ENVIADO = "br.com.retrocell.SMS_ENVIADO";
-
-    static final class Sms {
-        final String numero, nome, texto;
-        final long data;
-
-        Sms(String numero, String nome, String texto, long data) {
-            this.numero = numero;
-            this.nome = nome;
-            this.texto = texto;
-            this.data = data;
-        }
-    }
 
     static final class Contato {
         final String nome, numero;
@@ -48,34 +31,6 @@ final class Mensagens {
 
     static boolean pode(Context c, String permissao) {
         return c.checkSelfPermission(permissao) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    static List<Sms> recebidas(Context c, int limite) {
-        List<Sms> lista = new ArrayList<>();
-        Map<String, String> nomes = new HashMap<>();
-        String[] colunas = {Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE};
-        try (Cursor q = c.getContentResolver().query(
-                Telephony.Sms.Inbox.CONTENT_URI, colunas, null, null, Telephony.Sms.DATE + " DESC")) {
-            while (q != null && q.moveToNext() && lista.size() < limite) {
-                String numero = q.getString(0) == null ? "" : q.getString(0);
-                String texto = q.getString(1) == null ? "" : q.getString(1);
-                if (!nomes.containsKey(numero)) nomes.put(numero, nomeDe(c, numero));
-                lista.add(new Sms(numero, nomes.get(numero), texto, q.getLong(2)));
-            }
-        }
-        return lista;
-    }
-
-    static String nomeDe(Context c, String numero) {
-        if (numero.isEmpty() || !pode(c, Manifest.permission.READ_CONTACTS)) return numero;
-        Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(numero));
-        try (Cursor q = c.getContentResolver().query(
-                uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
-            if (q != null && q.moveToFirst() && q.getString(0) != null) return q.getString(0);
-        } catch (IllegalArgumentException ignorado) {
-            // remetentes que não são números de telefone
-        }
-        return numero;
     }
 
     static List<Contato> contatos(Context c) {

@@ -53,8 +53,9 @@ public final class MainActivity extends Activity {
     private Config config;
     private Typeface normal, media, negrito;
     private LinearLayout conteudo;
-    /** A pessoa apertou "Habilitar" e foi até as configurações ligar a permissão. */
+    /** A pessoa apertou "Habilitar" e foi até as configurações ligar as permissões. */
     private boolean habilitando;
+    private AlertDialog pergunta;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -96,24 +97,26 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        boolean vigia = Regras.vigiaLigado(this);
+        boolean vigia = VigiaService.permissoesOk(this);
         if (habilitando && vigia) {
             habilitando = false;
             config.habilitado(true);
         }
+        VigiaService.sincronizar(this);
         if (vigia && config.ativoAte() > 0) {
             startActivity(new Intent(this, RetroActivity.class));
             finish();
             return;
         }
         desenhar();
+        if (habilitando) explicarPermissao();
     }
 
     // ---------- tela ----------
 
     private void desenhar() {
         conteudo.removeAllViews();
-        boolean ligado = config.habilitado(), vigia = Regras.vigiaLigado(this);
+        boolean ligado = config.habilitado(), vigia = VigiaService.permissoesOk(this);
 
         por(texto("RetroCell", 36, negrito, TINTA), 0);
         por(texto("Seu celular vira um celular antigo no horário que você escolher.", 16, normal, SUAVE), 4);
@@ -146,6 +149,7 @@ public final class MainActivity extends Activity {
         clicavel(botao, v -> {
             if (ligado) {
                 config.habilitado(false);
+                VigiaService.sincronizar(this);
                 desenhar();
             } else {
                 confirmar();
@@ -159,11 +163,11 @@ public final class MainActivity extends Activity {
         String quando = p == null ? "" : Agenda.DIAS[Agenda.indice(p.toLocalDate())] + ", "
                 + String.format(Locale.ROOT, "%02d:%02d", p.getHour(), p.getMinute());
         TextView t = texto(vigia ? "Habilitado. Começa " + quando + "."
-                : "A permissão de acessibilidade foi desligada e o RetroCell não funciona sem ela. Toque aqui para ligar de novo.",
+                : "Uma permissão foi desligada e o RetroCell não funciona sem ela. Toque aqui para ligar de novo.",
                 16, media, BRANCO);
         t.setPadding(dp(16), dp(14), dp(16), dp(14));
         t.setBackground(toque(vigia ? AZUL : 0xFFA63A2E, 14));
-        if (!vigia) clicavel(t, v -> explicarAcessibilidade());
+        if (!vigia) clicavel(t, v -> explicarPermissao());
         return t;
     }
 
@@ -212,7 +216,7 @@ public final class MainActivity extends Activity {
 
     /** Mudança com o RetroCell habilitado pode fazer o período começar agora mesmo. */
     private void mudou() {
-        if (config.habilitado() && Regras.vigiaLigado(this) && config.ativoAte() > 0) {
+        if (config.habilitado() && VigiaService.permissoesOk(this) && config.ativoAte() > 0) {
             startActivity(new Intent(this, RetroActivity.class));
             finish();
         } else {
@@ -444,7 +448,7 @@ public final class MainActivity extends Activity {
     private void pedirPermissoes() {
         List<String> faltam = new ArrayList<>();
         for (String p : new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS,
-                Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA}) {
+                Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA}) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) faltam.add(p);
         }
         if (faltam.isEmpty()) ligarVigia();
@@ -459,33 +463,43 @@ public final class MainActivity extends Activity {
     }
 
     private void ligarVigia() {
-        if (!Regras.vigiaLigado(this)) {
-            explicarAcessibilidade();
+        if (!VigiaService.permissoesOk(this)) {
+            explicarPermissao();
             return;
         }
         config.habilitado(true);
+        VigiaService.sincronizar(this);
         mudou();
     }
 
-    private void explicarAcessibilidade() {
-        new AlertDialog.Builder(this)
-                .setTitle("Falta uma permissão")
-                .setMessage("O RetroCell usa a permissão de acessibilidade para perceber qual aplicativo foi aberto "
-                        + "e voltar para o celular antigo quando ele não estiver liberado.\n\n"
-                        + "Ele não lê o que está na tela, não guarda e não envia nenhum dado.\n\n"
-                        + "Na próxima tela, procure RetroCell (talvez dentro de \"Aplicativos instalados\") e ligue.\n\n"
-                        + "Se aparecer \"Configuração restrita\", toque em \"Está bloqueado\" para liberar.")
-                .setPositiveButton("Concordo e continuar", (d, w) -> {
+    /** Pede uma permissão especial por vez. Volta aqui pelo onResume até as duas estarem ligadas. */
+    private void explicarPermissao() {
+        if (pergunta != null && pergunta.isShowing()) return;
+        boolean uso = !VigiaService.podeVerUso(this);
+        String passo = uso
+                ? "O RetroCell precisa saber qual aplicativo foi aberto, para fechar os que não estão liberados.\n\n"
+                + "Na próxima tela, procure RetroCell e ligue o acesso ao uso."
+                : "O RetroCell precisa poder aparecer por cima dos outros aplicativos, para voltar ao celular antigo.\n\n"
+                + "Na próxima tela, ligue a permissão do RetroCell.";
+        pergunta = new AlertDialog.Builder(this)
+                .setTitle(uso ? "Permissão 1 de 2" : "Permissão 2 de 2")
+                .setMessage(passo + "\n\nEle não lê o que está na tela, não guarda e não envia nenhum dado.\n\n"
+                        + "Se o Android não deixar ligar, toque em \"Está bloqueado\".")
+                .setPositiveButton("Continuar", (d, w) -> {
                     habilitando = true;
-                    abrir(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    abrir(uso ? new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                            : new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.fromParts("package", getPackageName(), null)));
                 })
                 .setNeutralButton("Está bloqueado", (d, w) -> {
+                    habilitando = true;
                     Toast.makeText(this, "Toque nos três pontinhos e em \"Permitir configurações restritas\". Depois volte aqui.",
                             Toast.LENGTH_LONG).show();
                     abrir(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.fromParts("package", getPackageName(), null)));
                 })
-                .setNegativeButton("Agora não", null)
+                .setNegativeButton("Agora não", (d, w) -> habilitando = false)
+                .setOnCancelListener(d -> habilitando = false)
                 .show();
     }
 
@@ -493,7 +507,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(i);
         } catch (ActivityNotFoundException e) {
-            avisar("Abra as configurações do Android e procure Acessibilidade");
+            avisar("Abra as configurações do Android e procure o RetroCell");
         }
     }
 

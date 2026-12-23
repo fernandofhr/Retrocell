@@ -1,69 +1,163 @@
 package br.com.retrocell;
 
-import android.accessibilityservice.AccessibilityService;
+import android.app.AppOpsManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.view.accessibility.AccessibilityEvent;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.Process;
+import android.provider.Settings;
 
-/** Percebe qual aplicativo abriu e volta para o celular antigo quando ele não está liberado. */
-public final class VigiaService extends AccessibilityService {
+/**
+ * Percebe qual aplicativo está aberto e volta para o celular antigo quando ele não está liberado.
+ * Usa "Acesso ao uso" (qual aplicativo abriu) e "Sobrepor a outros apps" (poder voltar para a tela
+ * do RetroCell). Não tem acesso ao conteúdo da tela.
+ */
+public final class VigiaService extends Service {
+    private static final String CANAL = "vigia";
+    private static final long INTERVALO = 600;
+
+    private final Handler relogio = new Handler(Looper.getMainLooper());
     private Config config;
     private Regras regras;
+    private UsageStatsManager uso;
+    private PowerManager energia;
     private String atual;
-    private boolean registrado;
+    private long lidoAte;
 
-    /** O sistema avisa a cada minuto com a tela ligada: é assim que o modo começa na hora certa. */
-    private final BroadcastReceiver relogio = new BroadcastReceiver() {
+    private final Runnable olhar = new Runnable() {
         @Override
-        public void onReceive(Context c, Intent i) {
-            verificar();
+        public void run() {
+            if (!energia.isInteractive() || config.ativoAte() == 0) return;
+            lerAplicativoAtual();
+            boolean naConfiguracao = getPackageName().equals(atual) && !RetroActivity.visivel;
+            if (atual == null || naConfiguracao || regras.deveBloquear(atual)) abrirAparelho();
+            relogio.postDelayed(this, INTERVALO);
         }
     };
 
-    @Override
-    protected void onServiceConnected() {
-        config = new Config(this);
-        regras = new Regras(this);
-        if (!registrado) {
-            IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
-            f.addAction(Intent.ACTION_SCREEN_ON);
-            f.addAction(Intent.ACTION_USER_PRESENT);
-            f.addAction(Intent.ACTION_TIME_CHANGED);
-            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-            registerReceiver(relogio, f);
-            registrado = true;
+    /** O sistema avisa a cada minuto com a tela ligada: é assim que o modo começa na hora certa. */
+    private final BroadcastReceiver avisos = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            recomecar();
+        }
+    };
+
+    /** Liga ou desliga o vigia conforme a configuração. */
+    static void sincronizar(Context c) {
+        Intent i = new Intent(c, VigiaService.class);
+        try {
+            if (new Config(c).habilitado() && permissoesOk(c)) c.startForegroundService(i);
+            else c.stopService(i);
+        } catch (IllegalStateException ignorado) {
+            // o Android recusou iniciar agora; tenta de novo quando o RetroCell for aberto
         }
     }
 
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (regras == null || e.getPackageName() == null) return;
-        String pacote = e.getPackageName().toString();
-        if (regras.neutro(pacote)) return;
-        atual = pacote;
-        if (config.ativoAte() > 0 && regras.deveBloquear(pacote)) abrirAparelho();
+    static boolean permissoesOk(Context c) {
+        return podeVerUso(c) && Settings.canDrawOverlays(c);
     }
 
-    private void verificar() {
-        if (regras == null || config.ativoAte() == 0) return;
-        regras.atualizar();
-        boolean naConfiguracao = getPackageName().equals(atual) && !RetroActivity.visivel;
-        if (atual == null || naConfiguracao || regras.deveBloquear(atual)) abrirAparelho();
+    static boolean podeVerUso(Context c) {
+        AppOpsManager ops = c.getSystemService(AppOpsManager.class);
+        return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.getPackageName())
+                == AppOpsManager.MODE_ALLOWED;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        config = new Config(this);
+        regras = new Regras(this);
+        uso = getSystemService(UsageStatsManager.class);
+        energia = getSystemService(PowerManager.class);
+        lidoAte = System.currentTimeMillis() - 60 * 60_000;
+        IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        f.addAction(Intent.ACTION_TIME_CHANGED);
+        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(avisos, f);
+    }
+
+    @Override
+    public int onStartCommand(Intent i, int flags, int id) {
+        try {
+            startForeground(1, notificacao());
+        } catch (IllegalStateException e) { // recusado em segundo plano: volta quando o RetroCell for aberto
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!config.habilitado() || !permissoesOk(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        recomecar();
+        return START_STICKY;
+    }
+
+    private void recomecar() {
+        relogio.removeCallbacks(olhar);
+        if (config.ativoAte() > 0) regras.atualizar();
+        olhar.run();
+    }
+
+    private void lerAplicativoAtual() {
+        long agora = System.currentTimeMillis();
+        if (agora < lidoAte) lidoAte = agora - 60_000; // o relógio foi atrasado
+        UsageEvents eventos = uso.queryEvents(lidoAte, agora);
+        if (eventos == null) return;
+        UsageEvents.Event e = new UsageEvents.Event();
+        while (eventos.hasNextEvent()) {
+            eventos.getNextEvent(e);
+            if (e.getEventType() != UsageEvents.Event.ACTIVITY_RESUMED) continue;
+            if (!regras.neutro(e.getPackageName())) atual = e.getPackageName();
+        }
+        // relê os últimos segundos, porque o sistema pode registrar com atraso
+        lidoAte = Math.max(lidoAte, agora - 3_000);
     }
 
     private void abrirAparelho() {
         startActivity(new Intent(this, RetroActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    @Override
-    public void onInterrupt() {}
+    private Notification notificacao() {
+        NotificationChannel canal = new NotificationChannel(CANAL, "RetroCell habilitado",
+                NotificationManager.IMPORTANCE_MIN);
+        canal.setShowBadge(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(canal);
+        PendingIntent abrir = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CANAL)
+                .setSmallIcon(R.drawable.icone_aviso)
+                .setContentTitle("RetroCell habilitado")
+                .setContentText("Cuidando dos seus horários")
+                .setContentIntent(abrir)
+                .setOngoing(true)
+                .build();
+    }
 
     @Override
     public void onDestroy() {
-        if (registrado) unregisterReceiver(relogio);
-        registrado = false;
+        relogio.removeCallbacksAndMessages(null);
+        unregisterReceiver(avisos);
         super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent i) {
+        return null;
     }
 }

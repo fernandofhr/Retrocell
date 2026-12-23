@@ -18,7 +18,9 @@ Abra esta pasta, espere sincronizar e use **Build > Build APK(s)**.
 
 1. Copie o APK para o celular, abra e autorize a instalação.
 2. Abra o RetroCell, escolha horário, dias e aplicativos e toque em **Habilitar RetroCell**.
-3. Ligue a permissão de acessibilidade. Se o Android disser "Configuração restrita", volte ao aplicativo, toque em **Está bloqueado**, depois nos três pontinhos e em "Permitir configurações restritas".
+3. Ligue as duas permissões pedidas: **acesso ao uso** e **sobrepor a outros apps**. Se o Android não deixar, volte ao aplicativo, toque em **Está bloqueado**, depois nos três pontinhos e em "Permitir configurações restritas".
+
+O RetroCell não pede acessibilidade nem leitura de SMS. Essas permissões fazem o Google Play Protect barrar a instalação de APKs baixados pelo navegador.
 
 Cada APK feito pelo GitHub tem uma assinatura de teste diferente. Para instalar um novo, desinstale o anterior.
 
