@@ -65,22 +65,47 @@ public class LogicaTest {
         assertEquals(0, s.contagem(6001));
     }
 
-    @Test public void tecladoAntigo() {
-        TecladoAntigo t = new TecladoAntigo(20);
-        t.tecla(6, 0);                    // M
-        t.tecla(2, 100);                  // a
-        for (int i = 1; i <= 6; i++) t.tecla(2, 100 + i * 100); // b c 2 á à â
-        t.tecla(2, 800);                  // ã
-        t.tecla(3, 900); t.tecla(3, 950); // e
-        assertEquals("Mãe", t.texto.toString());
-        t.tecla(3, 5000);                 // pausa: letra nova
-        assertEquals("Mãed", t.texto.toString());
-        t.apagar();
-        t.tecla(0, 6000);
-        t.trocarCaixa();
-        t.tecla(5, 7000);
-        assertEquals("Mãe J", t.texto.toString());
-        assertTrue(TecladoAntigo.letraNaTecla('Á', 2));
+    @Test public void escrita() {
+        Escrita e = new Escrita();
+        for (char c : "oi, mãe. tudo".toCharArray()) e.letra(c);
+        assertEquals("Oi, mãe. Tudo", e.texto.toString());
+        e.apagar();
+        assertEquals("Oi, mãe. Tud", e.texto.toString());
+        assertTrue(Escrita.letraNaTecla('Á', 2));
+    }
+
+    /** Teclas: dígitos, "," % + - x / = e "c" para apagar. */
+    private static String conta(String teclas) {
+        Calculadora c = new Calculadora();
+        for (char k : teclas.toCharArray()) {
+            if (Character.isDigit(k)) c.digito(k - '0');
+            else if (k == ',') c.virgula();
+            else if (k == '%') c.porcento();
+            else if (k == '=') c.igual();
+            else if (k == 'c') c.apagar();
+            else c.operacao(k);
+        }
+        return c.visor();
+    }
+
+    @Test public void calculadora() {
+        assertEquals("0,3", conta("0,1+0,2="));
+        assertEquals("1.234.567", conta("1234567"));
+        assertEquals("9", conta("1+2x3="));
+        assertEquals("220", conta("200+10%="));
+        assertEquals("180", conta("200-10%="));
+        assertEquals("0,1", conta("10%"));
+        assertEquals("0,33333333333", conta("1/3="));
+        assertEquals("1", conta("1/3x3="));
+        assertEquals("Erro", conta("5/0="));
+        assertEquals("7", conta("5/0=7"));
+        assertEquals("−2", conta("3-5="));
+        assertEquals("6", conta("2+x3="));
+        assertEquals("12", conta("123c"));
+        assertEquals("0", conta("7+3=c"));
+        assertEquals("4", conta("7+3=4"));
+        assertEquals("15", conta("7+3=+5="));
+        assertEquals("0,", conta(","));
     }
 
     @Test public void cobrinha() {

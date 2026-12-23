@@ -39,7 +39,7 @@ Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo insta
 | `Regras` | Listas de aplicativos bloqueados e liberados |
 | `Agenda` | Contas de dias e horários |
 | `Saida` | Saída de emergência: 10 passadas, contagem a partir da 7ª |
-| `Cobrinha`, `TecladoAntigo`, `Mensagens`, `CameraAntiga` | As funções |
+| `Cobrinha`, `Calculadora`, `Escrita`, `Mensagens` | As funções |
 
 Para bloquear mais uma rede social, acrescente o pacote em `REDES_SOCIAIS`, no arquivo `Regras.java`.
 

@@ -3,6 +3,7 @@ package br.com.retrocell;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -170,9 +171,8 @@ final class ChamadaRetro {
             v.iconeGrande = Icones.FONE;
             v.grande = quem.isEmpty() ? "Em ligação" : quem;
             v.corpo = String.format(Locale.ROOT, "%02d:%02d", s / 60, s % 60);
-            v.rodape = "Para viva-voz, mudo e teclado, abra a tela normal.";
-            v.dicaEsq = "OK Tela normal";
-            v.dicaDir = "Vermelho desliga";
+            v.rodape = "Verde: tela normal, com mudo e teclado. Vermelho: desligar.";
+            v.dicaEsq = vivaVozLigado() ? "OK Tirar do viva-voz" : "OK Viva-voz";
         }
         v.invalidate();
     }
@@ -189,6 +189,27 @@ final class ChamadaRetro {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static boolean vivaVozLigado() {
+        return app.getSystemService(AudioManager.class).isSpeakerphoneOn();
+    }
+
+    /** Alguns celulares só deixam o telefone padrão trocar o som; nesses, abre a tela normal. */
+    @SuppressWarnings("deprecation")
+    private static void trocarVivaVoz() {
+        boolean quer = !vivaVozLigado();
+        try {
+            app.getSystemService(AudioManager.class).setSpeakerphoneOn(quer);
+        } catch (RuntimeException ignorado) {
+            // a conferência abaixo resolve
+        }
+        relogio.postDelayed(() -> {
+            if (tela == null) return;
+            if (vivaVozLigado() == quer) mostrar();
+            else telaNormal(app);
+        }, 700);
+    }
+
     @SuppressWarnings("deprecation") // o substituto exige ser o aplicativo de telefone padrão o dia todo
     private static void desligar() {
         boolean desligou = false;
@@ -203,11 +224,12 @@ final class ChamadaRetro {
 
     private static final Aparelho.Comandos COMANDOS = new Aparelho.Comandos() {
         @Override public void item(int indice) {}
-        @Override public void ok() { telaNormal(app); }
+        @Override public void ok() { trocarVivaVoz(); }
         @Override public void mover(int x, int y) {}
         @Override public void tecla(char k) {}
         @Override public boolean seguraZero() { return true; }
         @Override public void apagar() {}
+        @Override public void trocarCaixa() {}
         @Override public void voltar() {}
         @Override public void verde() { telaNormal(app); }
         @Override public void vermelho() { desligar(); }

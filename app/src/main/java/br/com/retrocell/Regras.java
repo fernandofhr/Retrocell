@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.provider.AlarmClock;
+import android.provider.MediaStore;
 import android.provider.Telephony;
 import android.telecom.TelecomManager;
 import android.view.inputmethod.InputMethodInfo;
@@ -42,6 +43,9 @@ final class Regras {
             "android", "com.android.systemui", "com.android.phone", "com.android.server.telecom",
             "com.android.incallui", "com.samsung.android.incallui", "com.android.emergency",
             "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            // telas de foto e vídeo abertas de dentro da galeria e da câmera da Samsung
+            "com.samsung.android.video", "com.sec.android.mimage.photoretouching",
+            "com.samsung.android.app.dressroom", "com.samsung.android.media.photoeditor",
             "com.android.documentsui", "com.google.android.documentsui");
 
     private final Context c;
@@ -82,6 +86,7 @@ final class Regras {
         if (telecom != null && telecom.getDefaultDialerPackage() != null) {
             liberados.add(telecom.getDefaultDialerPackage());
         }
+        for (String p : new String[]{camera(c), galeria(c)}) if (p != null) liberados.add(p);
         String sms = Telephony.Sms.getDefaultSmsPackage(c);
         if (sms != null) liberados.add(sms);
         for (String app : new Config(c).apps()) if (motivoBloqueio(app) == null) liberados.add(app);
@@ -111,6 +116,32 @@ final class Regras {
         if (REDES_SOCIAIS.contains(pacote)) return "Rede social";
         if (navegadores.contains(pacote)) return "Navegador (abre redes sociais)";
         if (CONTORNOS.contains(pacote)) return "Permite burlar o RetroCell";
+        return null;
+    }
+
+    /** Câmera que veio com o celular, ou null. */
+    static String camera(Context c) {
+        return doSistema(c, new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+                "com.sec.android.app.camera", "com.google.android.GoogleCamera", "com.android.camera2",
+                "com.android.camera", "com.motorola.camera3");
+    }
+
+    /** Galeria que veio com o celular, ou null. */
+    static String galeria(Context c) {
+        return doSistema(c, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
+                "com.sec.android.gallery3d", "com.miui.gallery", "com.google.android.apps.photos",
+                "com.google.android.apps.photosgo", "com.android.gallery3d");
+    }
+
+    /** Preferência pelos conhecidos; depois, qualquer um de fábrica que não seja rede social. */
+    private static String doSistema(Context c, Intent intent, String... conhecidos) {
+        PackageManager pm = c.getPackageManager();
+        for (String p : conhecidos) if (pm.getLaunchIntentForPackage(p) != null) return p;
+        for (ResolveInfo r : pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)) {
+            ApplicationInfo a = r.activityInfo.applicationInfo;
+            if ((a.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && !REDES_SOCIAIS.contains(a.packageName)
+                    && pm.getLaunchIntentForPackage(a.packageName) != null) return a.packageName;
+        }
         return null;
     }
 

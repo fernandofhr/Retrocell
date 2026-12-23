@@ -44,6 +44,8 @@ final class VisorView extends View {
     String titulo = "", hora = "", dicaEsq = "", dicaDir = "";
     String grande = "", cabecalho = "", contador = "", corpo = "", rodape = "", iconeGrande;
     boolean corpoCentralizado;
+    /** 0 escolhe pelo comprimento do texto. */
+    float tamanhoGrande;
     List<Item> itens;
     boolean emGrade;
     int selecionado;
@@ -79,6 +81,7 @@ final class VisorView extends View {
         titulo = dicaEsq = dicaDir = grande = cabecalho = contador = corpo = rodape = "";
         iconeGrande = null;
         corpoCentralizado = false;
+        tamanhoGrande = 0;
         itens = null;
         emGrade = false;
         jogo = null;
@@ -150,7 +153,7 @@ final class VisorView extends View {
             desenhar(c, l, a.left, fundo + 4 * u);
         }
         StaticLayout lg = grande.isEmpty() ? null
-                : texto(grande, grande.length() == 1 ? 90 : grande.length() > 14 ? 22 : 27, negrito, a.width(), true);
+                : texto(grande, tamanhoGrande > 0 ? tamanhoGrande : grande.length() == 1 ? 90 : grande.length() > 14 ? 22 : 27, negrito, a.width(), true);
         StaticLayout lc = corpo.isEmpty() ? null
                 : texto(corpo, corpoCentralizado ? 16 : 20, media, a.width(), corpoCentralizado);
         float icone = iconeGrande == null ? 0 : 60 * u;
@@ -179,10 +182,10 @@ final class VisorView extends View {
         c.restore();
     }
 
-    private int colunas() { return emGrade ? 2 : 1; }
+    private int colunas() { return emGrade ? 3 : 1; }
 
     private int linhasVisiveis(RectF a) {
-        if (emGrade) return Math.max(1, (itens.size() + 1) / 2);
+        if (emGrade) return Math.max(3, (itens.size() + 2) / 3);
         return Math.max(1, (int) (a.height() / (46 * u)));
     }
 
@@ -203,6 +206,10 @@ final class VisorView extends View {
                 c.drawRect(r, p);
             }
             p.setColor(sel ? LUZ : TINTA);
+            if (emGrade) {
+                desenharNaGrade(c, it);
+                continue;
+            }
             float tx = r.left + 7 * u;
             if (it.icone != null) {
                 Icones.desenhar(c, it.icone, tx, r.centerY() - 13 * u, 26 * u, p);
@@ -226,6 +233,20 @@ final class VisorView extends View {
             }
         }
         p.setColor(TINTA);
+    }
+
+    private void desenharNaGrade(Canvas c, Item it) {
+        float lado = 25 * u, x = r.centerX() - lado / 2, y = r.centerY() - 23 * u;
+        if (it.icone != null) {
+            Icones.desenhar(c, it.icone, x, y, lado, p);
+        } else if (it.imagem != null) {
+            it.imagem.setBounds((int) x, (int) y, (int) (x + lado), (int) (y + lado));
+            it.imagem.draw(c);
+        }
+        p.setTypeface(media);
+        p.setTextSize(14 * u);
+        linha(c, TextUtils.ellipsize(it.titulo, p, r.width() - 4 * u, TextUtils.TruncateAt.END).toString(),
+                r.centerX(), r.centerY() / u + 14, 14, Paint.Align.CENTER, media);
     }
 
     private void desenharJogo(Canvas c, RectF a) {

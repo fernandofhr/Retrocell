@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -17,21 +16,23 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Telephony;
+import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 
@@ -40,31 +41,30 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     /** O VigiaService consulta para saber se o aparelho já está na tela. */
     static boolean visivel;
 
-    private enum Tela { INICIO, LIGAR, CONTATOS, SMS_MENU, SMS_PARA, SMS_ESCREVER, CAMERA, COBRA, SAIR }
+    private enum Tela { INICIO, MENU, LIGAR, CONTATOS, SMS_MENU, SMS_PARA, SMS_ESCREVER, CALCULADORA, COBRA, SAIR }
 
     private static final Set<String> EMERGENCIA =
             new HashSet<>(Arrays.asList("190", "191", "192", "193", "199", "112", "911"));
 
+    private final Calculadora calculadora = new Calculadora();
     private final Handler relogio = new Handler(Looper.getMainLooper());
     /** Compartilhada com a tela de chamada. */
     private static final Saida saida = new Saida();
     private static long ultimaPassada;
     private final Cobrinha jogo = new Cobrinha(new Random());
-    private final TecladoAntigo digitacao = new TecladoAntigo(480);
+    private final Escrita digitacao = new Escrita();
 
     private Config config;
-    private float u;
     private RaizView raiz;
-    private FrameLayout moldura;
     private VisorView visor;
-    private CameraAntiga camera;
+    private Aparelho aparelho;
 
     private Tela tela = Tela.INICIO;
     private Tela depoisDoContato = Tela.LIGAR;
-    private int selecionado;
-    private String numero = "", nomeDestino = "", status = "", avisoCamera = "";
+    private int selecionado, ultimoDoMenu;
+    private String numero = "", nomeDestino = "", status = "";
     private String destinoDaLigacao = "";
-    private boolean pediuTela;
+    private boolean pediuTela, contatosPeloMenu;
     private int partesPendentes;
     private List<String> apps = new ArrayList<>();
     private List<VisorView.Item> menu = new ArrayList<>();
@@ -131,15 +131,12 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     }
 
     private void montar() {
-        fecharCamera();
         raiz.removeAllViews();
         int topo = Aparelho.alturaDaBarra(this);
         float largura = raiz.getWidth(), altura = raiz.getHeight() - topo;
         if (largura <= 0 || altura <= 0) return;
-        Aparelho a = new Aparelho(this, raiz, topo, this);
-        u = a.u;
-        moldura = a.moldura;
-        visor = a.visor;
+        aparelho = new Aparelho(this, raiz, topo, this);
+        visor = aparelho.visor;
         carregarMenu();
         ir(tela);
     }
@@ -154,11 +151,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         // sem a camada fixa, o aparelho fica na própria janela da atividade
         if (!Escudo.mostrar(this) && raiz.getParent() == null) setContentView(raiz);
         esconderBarras();
-        if (visor != null) {
-            carregarMenu();
-            // sem permissão, só pede de novo quando a pessoa apertar OK
-            if (tela == Tela.CAMERA && Mensagens.pode(this, Manifest.permission.CAMERA)) abrirCamera();
-        }
+        if (visor != null) carregarMenu();
         relogio.removeCallbacks(aCadaSegundo);
         aCadaSegundo.run();
     }
@@ -179,7 +172,6 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         visivel = false;
         relogio.removeCallbacksAndMessages(null);
         jogo.rodando = false;
-        fecharCamera();
         super.onPause();
     }
 
@@ -264,8 +256,11 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         apps = new ArrayList<>();
         menu = new ArrayList<>();
         menu.add(new VisorView.Item("Ligação", "", Icones.FONE, null));
+        menu.add(new VisorView.Item("Contatos", "", Icones.CONTATOS, null));
         menu.add(new VisorView.Item("SMS", "", Icones.CARTA, null));
         menu.add(new VisorView.Item("Câmera", "", Icones.CAMERA, null));
+        menu.add(new VisorView.Item("Galeria", "", Icones.GALERIA, null));
+        menu.add(new VisorView.Item("Calculadora", "", Icones.CALCULADORA, null));
         menu.add(new VisorView.Item("Cobrinha", "", Icones.COBRA, null));
         for (String pacote : config.apps()) {
             CharSequence nome = Regras.nome(this, pacote);
@@ -283,15 +278,14 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     private void ir(Tela nova) {
         if (tela == Tela.COBRA) jogo.rodando = false;
-        if (tela == Tela.CAMERA) fecharCamera();
         if (nova != tela) {
-            selecionado = 0;
+            if (tela == Tela.MENU) ultimoDoMenu = selecionado;
+            selecionado = nova == Tela.MENU && tela != Tela.INICIO ? ultimoDoMenu : 0;
             status = "";
             pedido++;
             carregando = false;
         }
         tela = nova;
-        if (nova == Tela.CAMERA) abrirCamera();
         mostrar();
     }
 
@@ -300,15 +294,18 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         switch (tela) {
             case SMS_PARA: ir(Tela.SMS_MENU); break;
             case SMS_ESCREVER: ir(Tela.SMS_PARA); break;
-            case CONTATOS: ir(depoisDoContato); break;
-            default: ir(Tela.INICIO); break;
+            case CONTATOS: ir(contatosPeloMenu ? Tela.MENU : depoisDoContato); break;
+            case INICIO:
+            case MENU: ir(Tela.INICIO); break;
+            default: ir(Tela.MENU); break;
         }
     }
 
     @Override
     public void ok() {
         switch (tela) {
-            case INICIO: abrirDoMenu(); break;
+            case INICIO: ir(Tela.MENU); break;
+            case MENU: abrirDoMenu(); break;
             case LIGAR: ligar(numero, numero); break;
             case CONTATOS: escolherContato(); break;
             case SMS_MENU:
@@ -322,12 +319,9 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 }
                 break;
             case SMS_ESCREVER: enviarSms(); break;
-            case CAMERA:
-                if (camera == null) abrirCamera();
-                else {
-                    avisoCamera = "";
-                    camera.fotografar();
-                }
+            case CALCULADORA:
+                calculadora.igual();
+                mostrar();
                 break;
             case COBRA:
                 jogo.alternar();
@@ -343,26 +337,44 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
             numero = "";
             ir(Tela.LIGAR);
         } else if (i == 1) {
-            ir(Tela.SMS_MENU);
+            abrirContatos(true);
         } else if (i == 2) {
-            avisoCamera = "";
-            ir(Tela.CAMERA);
+            ir(Tela.SMS_MENU);
         } else if (i == 3) {
+            abrirAplicativo(Regras.camera(this));
+        } else if (i == 4) {
+            abrirAplicativo(Regras.galeria(this));
+        } else if (i == 5) {
+            ir(Tela.CALCULADORA);
+        } else if (i == 6) {
             if (jogo.fim) jogo.reiniciar();
             ir(Tela.COBRA);
-        } else if (i - 4 < apps.size()) {
-            Intent abrir = getPackageManager().getLaunchIntentForPackage(apps.get(i - 4));
-            if (abrir != null) startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else if (i - 7 < apps.size()) {
+            abrirAplicativo(apps.get(i - 7));
         } else {
             ir(Tela.SAIR);
+        }
+    }
+
+    private void abrirAplicativo(String pacote) {
+        Intent abrir = pacote == null ? null : getPackageManager().getLaunchIntentForPackage(pacote);
+        if (abrir != null) {
+            startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else {
+            status = "Não encontrado";
+            mostrar();
         }
     }
 
     @Override
     public void mover(int x, int y) {
         switch (tela) {
-            case INICIO: {
-                int novo = selecionado + x + y * 2;
+            case INICIO:
+                if (y > 0) abrirContatos(true);
+                else ir(Tela.MENU);
+                return;
+            case MENU: {
+                int novo = selecionado + x + y * 3;
                 if (novo >= 0 && novo < menu.size()) selecionado = novo;
                 break;
             }
@@ -374,8 +386,16 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 break;
             case LIGAR:
             case SMS_PARA:
-                if (y > 0) abrirContatos();
-                return;
+                if (y > 0) {
+                    abrirContatos(false);
+                    return;
+                }
+                if (x == 0 || tela != Tela.LIGAR) return;
+                config.vivaVoz(!config.vivaVoz());
+                break;
+            case CALCULADORA:
+                calculadora.operacao(y < 0 ? '+' : y > 0 ? '-' : x > 0 ? 'x' : '/');
+                break;
             case COBRA:
                 boolean parado = !jogo.rodando;
                 jogo.virar(x, y);
@@ -402,6 +422,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         int d = k >= '0' && k <= '9' ? k - '0' : -1;
         switch (tela) {
             case INICIO:
+            case MENU:
                 if (d < 0) return;
                 numero = String.valueOf(k);
                 ir(Tela.LIGAR);
@@ -412,8 +433,12 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 break;
             case SMS_ESCREVER:
                 status = "";
-                if (d >= 0) digitacao.tecla(d, SystemClock.elapsedRealtime());
-                else if (k == '#') digitacao.trocarCaixa();
+                digitacao.letra(k);
+                break;
+            case CALCULADORA:
+                if (d >= 0) calculadora.digito(d);
+                else if (k == '*') calculadora.virgula();
+                else calculadora.porcento();
                 break;
             case CONTATOS:
                 if (d >= 2) pularParaLetra(d);
@@ -439,11 +464,20 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     }
 
     @Override
+    public void trocarCaixa() {
+        digitacao.maiuscula = !digitacao.maiuscula;
+        mostrar();
+    }
+
+    @Override
     public void apagar() {
         if (tela == Tela.LIGAR || tela == Tela.SMS_PARA) {
             if (!numero.isEmpty()) numero = numero.substring(0, numero.length() - 1);
         } else if (tela == Tela.SMS_ESCREVER) {
+            status = "";
             digitacao.apagar();
+        } else if (tela == Tela.CALCULADORA) {
+            calculadora.apagar();
         }
         mostrar();
     }
@@ -490,6 +524,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         if (direto) ChamadaRetro.vaiLigar(this, nome);
         try {
             startActivity(new Intent(direto ? Intent.ACTION_CALL : Intent.ACTION_DIAL, tel)
+                    .putExtra(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, config.vivaVoz())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException e) {
             status = "Este aparelho não faz ligações";
@@ -507,12 +542,13 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         }
     }
 
-    private void abrirContatos() {
+    private void abrirContatos(boolean peloMenu) {
+        contatosPeloMenu = peloMenu;
         if (!Mensagens.pode(this, Manifest.permission.READ_CONTACTS)) {
             pedir(new String[]{Manifest.permission.READ_CONTACTS}, 2);
             return;
         }
-        depoisDoContato = tela;
+        depoisDoContato = tela == Tela.SMS_PARA ? Tela.SMS_PARA : Tela.LIGAR;
         ir(Tela.CONTATOS);
         contatos = Collections.emptyList();
         carregando = true;
@@ -545,7 +581,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         for (int n = 1; n <= contatos.size(); n++) {
             int i = (selecionado + n) % contatos.size();
             String nome = contatos.get(i).nome;
-            if (!nome.isEmpty() && TecladoAntigo.letraNaTecla(nome.charAt(0), digito)) {
+            if (!nome.isEmpty() && Escrita.letraNaTecla(nome.charAt(0), digito)) {
                 boolean mesmaLetra = Character.toLowerCase(nome.charAt(0))
                         == Character.toLowerCase(contatos.get(selecionado).nome.charAt(0));
                 if (mesmaLetra) continue;
@@ -603,38 +639,6 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         mostrar();
     }
 
-    // ---------- câmera ----------
-
-    private void abrirCamera() {
-        if (camera != null || visor == null) return;
-        if (!Mensagens.pode(this, Manifest.permission.CAMERA)) {
-            avisoCamera = "Sem permissão";
-            pedir(new String[]{Manifest.permission.CAMERA}, 5);
-            return;
-        }
-        camera = new CameraAntiga(this, aviso -> {
-            avisoCamera = aviso;
-            mostrar();
-        });
-        CameraAntiga nova = camera;
-        moldura.post(() -> {
-            if (camera != nova) return;
-            RectF a = visor.area();
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams((int) a.width(), (int) a.height());
-            p.leftMargin = (int) a.left;
-            p.topMargin = (int) a.top;
-            moldura.addView(nova, p);
-        });
-    }
-
-    private void fecharCamera() {
-        if (camera == null) return;
-        CameraAntiga c = camera;
-        camera = null;
-        c.fechar();
-        moldura.removeView(c);
-    }
-
     @Override
     public void onRequestPermissionsResult(int codigo, String[] permissoes, int[] respostas) {
         super.onRequestPermissionsResult(codigo, permissoes, respostas);
@@ -645,14 +649,10 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
             else enviarPeloAplicativo();
         } else if (!sim) {
             status = "Sem permissão para esta função";
-            avisoCamera = "Sem permissão";
         } else if (codigo == 1) {
             ligar(numero, destinoDaLigacao);
         } else if (codigo == 2) {
-            abrirContatos();
-        } else if (codigo == 5 && tela == Tela.CAMERA) {
-            avisoCamera = "";
-            abrirCamera();
+            abrirContatos(contatosPeloMenu);
         }
         mostrar();
     }
@@ -665,7 +665,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         visor.selecionado = selecionado;
         visor.hora = DateFormat.getTimeFormat(this).format(new Date());
         int faltam = saida.contagem(SystemClock.elapsedRealtime());
-        if (camera != null) camera.setVisibility(faltam > 0 ? View.INVISIBLE : View.VISIBLE);
+        aparelho.escrever(tela == Tela.SMS_ESCREVER, digitacao.maiuscula);
         if (faltam > 0) {
             visor.titulo = "Saindo do RetroCell em";
             visor.corpoCentralizado = true;
@@ -678,17 +678,26 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         switch (tela) {
             case INICIO:
                 visor.titulo = "Até " + Agenda.hora(config.fim());
+                visor.corpoCentralizado = true;
+                visor.grande = visor.hora;
+                visor.tamanhoGrande = 64;
+                visor.corpo = new SimpleDateFormat("EEEE, d 'de' MMMM", new Locale("pt", "BR")).format(new Date());
+                visor.hora = "";
+                visor.dicaEsq = "OK Menu";
+                visor.dicaDir = ChamadaRetro.emCurso ? "Verde: chamada" : "";
+                break;
+            case MENU:
+                visor.titulo = status.isEmpty() ? "Menu" : status;
                 visor.itens = menu;
                 visor.emGrade = true;
                 visor.dicaEsq = "OK Abrir";
-                visor.dicaDir = ChamadaRetro.emCurso ? "Verde: chamada" : "";
                 break;
             case LIGAR:
                 visor.titulo = "Ligação";
                 visor.corpoCentralizado = true;
                 visor.grande = numero.isEmpty() ? "_" : numero;
                 visor.corpo = !status.isEmpty() ? status : numero.isEmpty() ? "Digite o número" : "";
-                visor.rodape = "Seta para baixo: contatos";
+                visor.rodape = "Seta para baixo: contatos\nSeta para o lado: viva-voz " + (config.vivaVoz() ? "LIGADO" : "desligado");
                 visor.dicaEsq = "OK Ligar";
                 break;
             case CONTATOS:
@@ -717,17 +726,21 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.dicaEsq = "OK Continuar";
                 break;
             case SMS_ESCREVER:
-                visor.titulo = digitacao.maiuscula ? "SMS  ABC" : "SMS  abc";
+                visor.titulo = "SMS";
                 visor.cabecalho = "Para: " + nomeDestino;
                 visor.contador = String.valueOf(digitacao.texto.length());
                 visor.corpo = digitacao.texto + "_";
-                visor.rodape = status.isEmpty() ? "Tecla # troca maiúscula" : status;
-                visor.dicaEsq = "OK Enviar";
+                visor.rodape = status;
+                visor.dicaDir = "";
                 break;
-            case CAMERA:
-                visor.titulo = "Câmera";
-                if (camera == null) centro("Aperte OK para liberar a câmera");
-                visor.dicaEsq = avisoCamera.isEmpty() ? "OK Fotografar" : avisoCamera;
+            case CALCULADORA:
+                visor.titulo = "Calculadora";
+                visor.corpoCentralizado = true;
+                visor.grande = calculadora.visor();
+                visor.tamanhoGrande = visor.grande.length() > 11 ? 28 : 42;
+                visor.corpo = calculadora.conta();
+                visor.rodape = "↑ +     ↓ −     → ×     ← ÷\nTecla * vírgula   Tecla # %";
+                visor.dicaEsq = "OK =";
                 break;
             case COBRA:
                 visor.titulo = "Pontos " + jogo.pontos;

@@ -146,7 +146,7 @@ public final class MainActivity extends Activity {
             vagas.addView(vaga(i < apps.size() ? apps.get(i) : null), metade(i == 0 ? 0 : 10));
         }
         por(vagas, 12);
-        por(texto("Ligação, SMS, câmera e cobrinha já vêm liberados.", 14, normal, SUAVE), 10);
+        por(texto("Ligação, SMS, câmera, galeria, calculadora e cobrinha já vêm liberados.", 14, normal, SUAVE), 10);
 
         View espaco = new View(this);
         conteudo.addView(espaco, new LinearLayout.LayoutParams(CHEIO, 0, 1));
@@ -459,7 +459,7 @@ public final class MainActivity extends Activity {
         List<String> faltam = new ArrayList<>();
         for (String p : new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE,
                 Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.SEND_SMS,
-                Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA}) {
+                Manifest.permission.READ_CONTACTS}) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) faltam.add(p);
         }
         if (faltam.isEmpty()) ligarVigia();

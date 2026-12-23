@@ -61,6 +61,12 @@ final class TeclaView extends View {
         return this;
     }
 
+    void trocarTexto(String t) {
+        if (t.equals(texto)) return;
+        texto = t;
+        invalidate();
+    }
+
     TeclaView letras(String l, Typeface fonte) {
         letras = l;
         fonteLetras = fonte;

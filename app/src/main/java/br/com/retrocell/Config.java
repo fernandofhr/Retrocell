@@ -24,6 +24,9 @@ final class Config {
     int dias() { return p.getInt("dias", 0b0111110); }
     boolean habilitado() { return p.getBoolean("habilitado", false); }
 
+    boolean vivaVoz() { return p.getBoolean("vivaVoz", false); }
+    void vivaVoz(boolean v) { p.edit().putBoolean("vivaVoz", v).apply(); }
+
     void inicio(int v) { p.edit().putInt("inicio", v).apply(); }
     void fim(int v) { p.edit().putInt("fim", v).apply(); }
     void dias(int v) { p.edit().putInt("dias", v).apply(); }
