@@ -14,6 +14,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -44,6 +45,7 @@ public final class VigiaService extends Service {
     private String atual;
     private long lidoAte;
     private int semDono;
+    private boolean apagou;
 
     private final Runnable olhar = new Runnable() {
         @Override
@@ -91,10 +93,24 @@ public final class VigiaService extends Service {
     private final BroadcastReceiver avisos = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                // na ligação, a tela apaga ao encostar no rosto: não conta
+                apagou = getSystemService(AudioManager.class).getMode() == AudioManager.MODE_NORMAL;
+                return;
+            }
+            relogioAoDesbloquear();
             recomecar();
             if (Intent.ACTION_TIME_TICK.equals(i.getAction())) avisarAntes();
         }
     };
+
+    private void relogioAoDesbloquear() {
+        if (!apagou || !energia.isInteractive() || bloqueio.isKeyguardLocked()) return;
+        apagou = false;
+        if (config.ativoAte() == 0) return;
+        RetroActivity.mostrarRelogio();
+        Escudo.segurar(this);
+    }
 
     /** Início ou recentes apertados dentro de um aplicativo liberado: volta ao aparelho na hora. */
     private final BroadcastReceiver gestos = new BroadcastReceiver() {
@@ -143,6 +159,7 @@ public final class VigiaService extends Service {
         lidoAte = System.currentTimeMillis() - 60 * 60_000;
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_USER_PRESENT);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);

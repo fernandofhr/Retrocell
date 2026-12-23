@@ -23,7 +23,7 @@ O que mudou em cada versão está na [página de versões](https://github.com/fe
 
 Quando chega a hora, a tela vira um celular antigo, com visor verde e teclas. No fim do período, tudo volta ao normal sozinho.
 
-Para focar na hora, use **Começar agora** e escolha de 30 minutos a 4 horas. Durante o período, as redes sociais ficam sem som, e o RetroCell mostra quanto tempo você passou no modo retrô nos últimos 7 dias.
+Para focar na hora, use **Começar agora** e escolha de 30 minutos a 4 horas. Durante o período, só os aplicativos liberados notificam, e o RetroCell mostra quanto tempo você passou no modo retrô nos últimos 7 dias.
 
 ## O que tem no celular antigo
 
@@ -57,7 +57,7 @@ O RetroCell não tem acesso à internet, não tem anúncios e não envia nenhum 
 | Acesso ao uso | Saber qual aplicativo foi aberto, sem ver o conteúdo da tela |
 | Sobrepor a outros apps | Manter o celular antigo na frente |
 | Telefone, SMS e contatos | Ligar, enviar mensagens e mostrar sua agenda |
-| Não perturbe (opcional) | Silenciar as notificações durante o período |
+| Não perturbe (opcional) | Esconder as notificações dos aplicativos não liberados |
 | Bateria sem restrição (opcional) | Não ser fechado pelo celular no meio do período |
 
 ## O que ele não faz

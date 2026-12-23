@@ -39,7 +39,11 @@ final class Config {
         return lista;
     }
 
-    void apps(List<String> lista) { p.edit().putString("apps", String.join(",", lista)).apply(); }
+    void apps(List<String> lista) { 
+        // aplicativo novo ainda não está nas exceções do celular
+        if (!apps().containsAll(lista)) excecoesFeitas(false);
+        p.edit().putString("apps", String.join(",", lista)).apply();
+    }
 
     boolean vivaVoz() { return p.getBoolean("vivaVoz", false); }
     void vivaVoz(boolean v) { p.edit().putBoolean("vivaVoz", v).apply(); }
@@ -49,6 +53,10 @@ final class Config {
 
     boolean somDasTeclas() { return p.getBoolean("somDasTeclas", false); }
     void somDasTeclas(boolean v) { p.edit().putBoolean("somDasTeclas", v).apply(); }
+
+    /** A pessoa já pôs os aplicativos liberados nas exceções do "Não perturbe" do celular? */
+    boolean excecoesFeitas() { return p.getBoolean("excecoesFeitas", false); }
+    void excecoesFeitas(boolean v) { p.edit().putBoolean("excecoesFeitas", v).apply(); }
 
     boolean pediuSilencio() { return p.getBoolean("pediuSilencio", false); }
     void marcarPedidoDeSilencio() { p.edit().putBoolean("pediuSilencio", true).apply(); }

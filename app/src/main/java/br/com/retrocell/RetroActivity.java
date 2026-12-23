@@ -1,6 +1,7 @@
 package br.com.retrocell;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -41,6 +42,8 @@ import java.util.Set;
 public final class RetroActivity extends Activity implements Aparelho.Comandos {
     /** O VigiaService consulta para saber se o aparelho já está na tela. */
     static boolean visivel;
+    @SuppressLint("StaticFieldLeak") // limpa no onDestroy
+    private static RetroActivity aberta;
 
     private enum Tela { INICIO, MENU, LIGAR, CONTATOS, SMS_MENU, SMS_PARA, SMS_ESCREVER, CALCULADORA, COBRA, SAIR }
 
@@ -113,6 +116,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         config = new Config(this);
+        aberta = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
 
         IntentFilter f = new IntentFilter(Mensagens.ACAO_ENVIADO);
@@ -139,6 +143,11 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         visor = aparelho.visor;
         carregarMenu();
         ir(tela);
+    }
+
+    /** Ao desbloquear o celular, o que aparece é o relógio. Um SMS pela metade continua aberto. */
+    static void mostrarRelogio() {
+        if (aberta != null && aberta.visor != null && aberta.tela != Tela.SMS_ESCREVER) aberta.ir(Tela.INICIO);
     }
 
     // ---------- vida da tela ----------
@@ -179,6 +188,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     protected void onDestroy() {
         unregisterReceiver(envio);
         Escudo.esquecer(raiz);
+        if (aberta == this) aberta = null;
         super.onDestroy();
     }
 
@@ -708,10 +718,9 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         visor.dicaDir = "Voltar";
         switch (tela) {
             case INICIO:
-                visor.titulo = "Até " + config.horaDoFim();
                 visor.corpoCentralizado = true;
                 visor.grande = visor.hora;
-                visor.tamanhoGrande = 64;
+                visor.tamanhoGrande = visor.hora.length() > 5 ? 56 : 88;
                 visor.corpo = new SimpleDateFormat("EEEE, d 'de' MMMM", new Locale("pt", "BR")).format(new Date());
                 visor.hora = "";
                 visor.dicaEsq = "OK Menu";
@@ -785,10 +794,11 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.dicaEsq = jogo.fim ? "Fim! OK Jogar" : jogo.rodando ? "OK Pausar" : "OK Jogar";
                 break;
             case SAIR:
-                visor.titulo = "Bloqueado";
+                visor.titulo = "Sair";
+                visor.tamanhoGrande = visor.hora.length() > 5 ? 44 : 60;
                 visor.corpoCentralizado = true;
-                visor.iconeGrande = Icones.CADEADO;
-                visor.grande = "Faltam " + Agenda.duracao(config.ativoAte() - System.currentTimeMillis());
+                visor.grande = visor.hora;
+                visor.hora = "";
                 visor.corpo = "Seu celular volta ao normal às " + config.horaDoFim() + ".";
                 visor.rodape = "Emergência? Passe o dedo 10 vezes na parte de baixo da tela.";
                 break;

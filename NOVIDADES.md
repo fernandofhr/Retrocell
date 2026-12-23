@@ -1,6 +1,7 @@
 **É uma versão de testes:** comece com períodos curtos, de uns 10 minutos.
 
-- **Som só dos aplicativos liberados:** vem ligado. Redes sociais chegam sem som; ligações, alarmes e mensagens do WhatsApp dos seus contatos tocam. Dá para liberar os outros por completo nas exceções do Não perturbe.
+- **Notificar só os aplicativos liberados:** vem ligado. Os outros não tocam e não mostram nada no período. Ligações e alarmes sempre passam. Pede um passo nas configurações do celular, uma vez.
+- **Relógio grande** sempre que o celular é desbloqueado.
 - **Assinatura definitiva:** a partir desta versão, as próximas instalam por cima, sem perder a configuração.
 
 Quem instalou a 0.9.0 precisa desinstalar só desta vez e configurar de novo.

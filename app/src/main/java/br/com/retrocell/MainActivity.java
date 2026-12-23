@@ -19,6 +19,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.provider.Telephony;
+import android.telecom.TelecomManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,6 +40,7 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -173,12 +176,20 @@ public final class MainActivity extends Activity {
 
         por(titulo("Extras", ""), 26);
         boolean silencio = config.silenciar() && Silencio.pode(this);
-        por(chave("Som só dos aplicativos liberados",
-                "Redes sociais e outros chegam sem som. Ligações, alarmes e mensagens do WhatsApp de quem está "
-                        + "nos seus contatos continuam tocando.",
+        por(chave("Notificar só os aplicativos liberados",
+                "Os outros não tocam e não mostram nada no período. Ligações e alarmes sempre passam.",
                 silencio, this::trocarSilencio), 10);
         if (silencio && !apps.isEmpty()) {
-            por(ligacao("Liberar todo o som dos meus aplicativos", v -> explicarExcecoes()), 0);
+            if (config.excecoesFeitas()) {
+                por(ligacao("Rever as exceções do celular", v -> explicarExcecoes()), 0);
+            } else {
+                TextView falta = texto("Falta um passo: dizer ao celular quais aplicativos podem notificar. "
+                        + "Toque aqui.", 15, media, TINTA);
+                falta.setPadding(dp(16), dp(14), dp(16), dp(14));
+                falta.setBackground(toque(0xFFF6D9A8, 14));
+                clicavel(falta, v -> explicarExcecoes());
+                por(falta, 8);
+            }
         }
         por(chave("Som das teclas", "Toque de teclado antigo. Não toca com o celular no silencioso.",
                 config.somDasTeclas(), v -> {
@@ -305,16 +316,30 @@ public final class MainActivity extends Activity {
     }
 
     private void explicarExcecoes() {
-        List<String> nomes = new ArrayList<>();
-        for (String p : appsInstalados()) nomes.add(String.valueOf(Regras.nome(this, p)));
+        List<String> pacotes = appsInstalados();
+        pacotes.add(getSystemService(TelecomManager.class).getDefaultDialerPackage());
+        pacotes.add(Telephony.Sms.getDefaultSmsPackage(this));
+        Set<String> nomes = new LinkedHashSet<>();
+        for (String p : pacotes) {
+            CharSequence nome = p == null ? null : Regras.nome(this, p);
+            if (nome != null) nomes.add(nome.toString());
+        }
         new AlertDialog.Builder(this)
-                .setTitle("Liberar todo o som")
-                .setMessage("Só o próprio celular pode liberar um aplicativo por completo. Faça uma vez:\n\n"
-                        + "1. Na próxima tela, procure \"Notificações de apps\" ou \"Apps\", nas exceções do Não perturbe.\n"
-                        + "2. Adicione: " + String.join(", ", nomes) + ".\n\n"
-                        + "Assim, mensagens de quem não está nos seus contatos também tocam.")
+                .setTitle("Quem pode notificar")
+                .setMessage("Só o celular pode dar essa permissão. Faça uma vez:\n\n"
+                        + "1. Toque em Abrir. Nas exceções do Não perturbe, procure \"Notificações de apps\" ou \"Apps\".\n"
+                        + "2. Adicione: " + String.join(", ", nomes) + ".\n"
+                        + "3. Volte aqui e toque em \"Já adicionei\".\n\n"
+                        + "Depois disso, só eles notificam. Se faltar algum, os avisos dele ficam escondidos até o fim do período.")
                 .setPositiveButton("Abrir", (d, w) -> abrir(Silencio.excecoes()))
-                .setNegativeButton("Agora não", null)
+                .setNegativeButton("Já adicionei", (d, w) -> {
+                    config.excecoesFeitas(true);
+                    desenhar();
+                })
+                .setNeutralButton("Agora não", (d, w) -> {
+                    config.excecoesFeitas(false);
+                    desenhar();
+                })
                 .show();
     }
 
@@ -677,9 +702,9 @@ public final class MainActivity extends Activity {
 
     private void explicarSilencio() {
         new AlertDialog.Builder(this)
-                .setTitle("Som só dos liberados")
-                .setMessage("Durante o modo retrô, o RetroCell pode deixar as redes sociais sem som. "
-                        + "Ligações e alarmes continuam tocando.\n\n"
+                .setTitle("Notificar só os liberados")
+                .setMessage("Durante o modo retrô, o RetroCell pode esconder as notificações dos outros aplicativos. "
+                        + "Ligações e alarmes sempre passam.\n\n"
                         + "Na próxima tela, procure RetroCell, permita e volte. É opcional.")
                 .setCancelable(false)
                 .setPositiveButton("Permitir", (d, w) -> {
