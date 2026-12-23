@@ -1,5 +1,6 @@
 package br.com.retrocell;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +32,6 @@ final class Aparelho {
     final float u;
     final FrameLayout moldura;
     final VisorView visor;
-    final View faixa;
 
     private final Context c;
     private final Comandos cmd;
@@ -87,8 +87,13 @@ final class Aparelho {
         risco.setBackground(caixa(0xFF7F95AB, 3));
         base.addView(risco, new FrameLayout.LayoutParams(px(120), px(5), Gravity.CENTER));
         base.setContentDescription("Saída de emergência: passe o dedo aqui 10 vezes");
-        faixa = base;
         corpo.addView(base, linha(48, 0));
+    }
+
+    static int alturaDaBarra(Context c) {
+        @SuppressLint({"InternalInsetResource", "DiscouragedApi"})
+        int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id == 0 ? 0 : c.getResources().getDimensionPixelSize(id);
     }
 
     private View comandos() {

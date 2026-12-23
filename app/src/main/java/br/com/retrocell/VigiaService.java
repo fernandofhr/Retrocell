@@ -38,19 +38,43 @@ public final class VigiaService extends Service {
     private KeyguardManager bloqueio;
     private String atual;
     private long lidoAte;
+    private int semDono;
 
     private final Runnable olhar = new Runnable() {
         @Override
         public void run() {
-            if (!energia.isInteractive() || config.ativoAte() == 0) return;
-            lerAplicativoAtual();
-            if (!RetroActivity.visivel && !bloqueio.isKeyguardLocked()
-                    && (atual == null || MainActivity.visivel || regras.deveBloquear(atual))) {
-                Cortina.fechar(VigiaService.this);
+            if (config.ativoAte() == 0) {
+                Escudo.esconder();
+                return;
+            }
+            if (!energia.isInteractive()) return;
+            if (!bloqueio.isKeyguardLocked()) {
+                lerAplicativoAtual();
+                decidir();
             }
             relogio.postDelayed(this, INTERVALO);
         }
     };
+
+    private void decidir() {
+        boolean meu = getPackageName().equals(atual);
+        if (!meu || RetroActivity.visivel) semDono = 0;
+        if (MainActivity.visivel) {
+            Escudo.voltar(this);
+        } else if (RetroActivity.visivel) {
+            Escudo.mostrar(this);
+        } else if (Escudo.esperandoLiberado()) {
+            return;
+        } else if (meu) {
+            // o aparelho saiu da frente e o sistema ainda não contou para quem: pode ser uma chamada
+            // chegando, então espera um pouco antes de voltar por cima
+            if (++semDono * INTERVALO > 1_800) Escudo.voltar(this);
+        } else if (atual == null || regras.deveBloquear(atual)) {
+            Escudo.voltar(this);
+        } else if (!Escudo.firme()) {
+            Escudo.esconder();
+        }
+    }
 
     /** O sistema avisa a cada minuto com a tela ligada: é assim que o modo começa na hora certa. */
     private final BroadcastReceiver avisos = new BroadcastReceiver() {
@@ -66,7 +90,7 @@ public final class VigiaService extends Service {
         public void onReceive(Context c, Intent i) {
             String motivo = i.getStringExtra("reason");
             if (motivo == null || !(motivo.contains("home") || motivo.contains("recent"))) return;
-            if (!RetroActivity.visivel) Cortina.fechar(c);
+            if (config.ativoAte() > 0 && !RetroActivity.visivel) Escudo.segurar(c);
         }
     };
 
@@ -168,6 +192,7 @@ public final class VigiaService extends Service {
     @Override
     public void onDestroy() {
         relogio.removeCallbacksAndMessages(null);
+        Escudo.esconder();
         unregisterReceiver(avisos);
         unregisterReceiver(gestos);
         super.onDestroy();

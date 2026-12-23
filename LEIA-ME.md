@@ -34,7 +34,8 @@ Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo insta
 | `VigiaService` | Percebe o aplicativo aberto e volta para o celular antigo |
 | `Aparelho` | Monta o corpo do celular antigo |
 | `ChamadaRetro` | Tela de chamada por cima da original |
-| `Cortina` | Cobre a tela original enquanto o RetroCell volta |
+| `Escudo` | Mantém o aparelho numa camada fixa, acima dos outros aplicativos |
+| `RaizView` | Percebe as passadas da saída de emergência |
 | `Regras` | Listas de aplicativos bloqueados e liberados |
 | `Agenda` | Contas de dias e horários |
 | `Saida` | Saída de emergência: 10 passadas, contagem a partir da 7ª |

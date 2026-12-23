@@ -3,7 +3,6 @@ package br.com.retrocell;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,7 +13,6 @@ import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
-import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -112,26 +110,20 @@ final class ChamadaRetro {
 
     private static void cobrir() {
         if (tela != null || !Settings.canDrawOverlays(app) || new Config(app).ativoAte() == 0) return;
-        Raiz raiz = new Raiz(app);
-        raiz.setBackgroundColor(Aparelho.FUNDO);
+        RaizView raiz = new RaizView(app, () -> {
+            if (RetroActivity.contarPassada(app)) descobrir();
+            else mostrar();
+        });
         raiz.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) raiz.post(() -> {
                 if (tela != raiz || raiz.getWidth() == 0) return;
                 raiz.removeAllViews();
-                aparelho = new Aparelho(app, raiz, alturaDaBarra(), COMANDOS);
+                aparelho = new Aparelho(app, raiz, Aparelho.alturaDaBarra(app), COMANDOS);
                 mostrar();
             });
         });
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.OPAQUE);
-        p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
         try {
-            app.getSystemService(WindowManager.class).addView(raiz, p);
+            app.getSystemService(WindowManager.class).addView(raiz, Escudo.janela());
             tela = raiz;
             relogio.postDelayed(ChamadaRetro::aCadaSegundo, 1000);
         } catch (RuntimeException ignorado) {
@@ -188,6 +180,7 @@ final class ChamadaRetro {
     /** Tira a tela retrô desta chamada e traz a original para a frente. */
     static void telaNormal(Context c) {
         dispensada = true;
+        Escudo.liberar();
         descobrir();
         try {
             c.getSystemService(TelecomManager.class).showInCallScreen(false);
@@ -208,12 +201,6 @@ final class ChamadaRetro {
         if (!desligou) telaNormal(app);
     }
 
-    private static int alturaDaBarra() {
-        @SuppressLint({"InternalInsetResource", "DiscouragedApi"})
-        int id = app.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id == 0 ? 0 : app.getResources().getDimensionPixelSize(id);
-    }
-
     private static final Aparelho.Comandos COMANDOS = new Aparelho.Comandos() {
         @Override public void item(int indice) {}
         @Override public void ok() { telaNormal(app); }
@@ -225,29 +212,4 @@ final class ChamadaRetro {
         @Override public void verde() { telaNormal(app); }
         @Override public void vermelho() { desligar(); }
     };
-
-    /** Conta também aqui as passadas da saída de emergência. */
-    @SuppressLint("ViewConstructor")
-    private static final class Raiz extends FrameLayout {
-        private float x0, y0;
-
-        Raiz(Context c) {
-            super(c);
-        }
-
-        @Override
-        public boolean dispatchTouchEvent(MotionEvent e) {
-            int acao = e.getActionMasked();
-            if (acao == MotionEvent.ACTION_DOWN) {
-                x0 = e.getX();
-                y0 = e.getY();
-            } else if ((acao == MotionEvent.ACTION_UP || acao == MotionEvent.ACTION_CANCEL)
-                    && y0 > getHeight() * .92f
-                    && Math.hypot(e.getX() - x0, e.getY() - y0) > getWidth() * .08f) {
-                if (RetroActivity.contarPassada(app, 150)) post(ChamadaRetro::descobrir);
-                else mostrar();
-            }
-            return super.dispatchTouchEvent(e);
-        }
-    }
 }

@@ -8,11 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +19,6 @@ import android.os.SystemClock;
 import android.provider.Telephony;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -50,7 +46,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
             new HashSet<>(Arrays.asList("190", "191", "192", "193", "199", "112", "911"));
 
     private final Handler relogio = new Handler(Looper.getMainLooper());
-    /** Compartilhada com a Cortina: a contagem continua mesmo se o gesto tirar o aparelho da frente. */
+    /** Compartilhada com a tela de chamada. */
     private static final Saida saida = new Saida();
     private static long ultimaPassada;
     private final Cobrinha jogo = new Cobrinha(new Random());
@@ -58,11 +54,9 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     private Config config;
     private float u;
-    private FrameLayout raiz, moldura;
-    /** Saída legítima: um aplicativo liberado, uma ligação ou um pedido de permissão. */
-    private boolean saidaPermitida;
+    private RaizView raiz;
+    private FrameLayout moldura;
     private VisorView visor;
-    private View faixa;
     private CameraAntiga camera;
 
     private Tela tela = Tela.INICIO;
@@ -77,9 +71,6 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     private List<Mensagens.Contato> contatos = Collections.emptyList();
     private boolean carregando;
     private int pedido;
-
-    private float toqueX, toqueY;
-    private boolean toqueNaFaixa;
 
     private final Runnable aCadaSegundo = new Runnable() {
         @Override
@@ -128,9 +119,11 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(envio, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(envio, f);
 
-        raiz = new FrameLayout(this);
-        raiz.setBackgroundColor(Aparelho.FUNDO);
-        setContentView(raiz);
+        View fundo = new View(this);
+        fundo.setBackgroundColor(Aparelho.FUNDO);
+        setContentView(fundo);
+        raiz = new RaizView(this, this::passadaDeDedo);
+        Escudo.registrar(raiz);
         // monta quando o tamanho real da tela é conhecido
         raiz.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
             if (r - l != or - ol || bt - t != ob - ot) raiz.post(this::montar);
@@ -140,16 +133,13 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     private void montar() {
         fecharCamera();
         raiz.removeAllViews();
-        WindowInsets margens = raiz.getRootWindowInsets();
-        int topo = margens != null && margens.getDisplayCutout() != null
-                ? margens.getDisplayCutout().getSafeInsetTop() : 0;
+        int topo = Aparelho.alturaDaBarra(this);
         float largura = raiz.getWidth(), altura = raiz.getHeight() - topo;
         if (largura <= 0 || altura <= 0) return;
         Aparelho a = new Aparelho(this, raiz, topo, this);
         u = a.u;
         moldura = a.moldura;
         visor = a.visor;
-        faixa = a.faixa;
         carregarMenu();
         ir(tela);
     }
@@ -160,8 +150,9 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     protected void onResume() {
         super.onResume();
         visivel = true;
-        saidaPermitida = false;
-        Cortina.aparelhoNaFrente();
+        Escudo.chegou();
+        // sem a camada fixa, o aparelho fica na própria janela da atividade
+        if (!Escudo.mostrar(this) && raiz.getParent() == null) setContentView(raiz);
         esconderBarras();
         if (visor != null) {
             carregarMenu();
@@ -172,40 +163,14 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         aCadaSegundo.run();
     }
 
-    /** Gesto de início ou de recentes: o aparelho não sai da frente. */
-    @Override
-    protected void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        if (saidaPermitida || config.ativoAte() == 0) return;
-        // sem foco, a cortina de notificações está aberta: pode ser um aplicativo liberado,
-        // e o VigiaService decide. Com uma chamada chegando, a tela é do telefone.
-        int audio = getSystemService(AudioManager.class).getMode();
-        if (!hasWindowFocus() || audio != AudioManager.MODE_NORMAL) return;
-        visivel = false;
-        fotografarTela();
-        if (contarPassada(this, 900)) return;
-        Cortina.fechar(this);
-    }
-
-    private void fotografarTela() {
-        if (raiz == null || raiz.getWidth() == 0 || visor == null) return;
-        try {
-            Bitmap b = Bitmap.createBitmap(raiz.getWidth(), raiz.getHeight(), Bitmap.Config.RGB_565);
-            raiz.draw(new Canvas(b));
-            Cortina.imagem = b;
-        } catch (OutOfMemoryError | RuntimeException ignorado) {
-            // a cortina fica lisa, só com a cor do aparelho
-        }
-    }
-
     @Override
     public void startActivity(Intent i) {
-        saidaPermitida = true;
+        Escudo.liberar();
         super.startActivity(i);
     }
 
     private void pedir(String[] permissoes, int codigo) {
-        saidaPermitida = true;
+        Escudo.liberar();
         requestPermissions(permissoes, codigo);
     }
 
@@ -221,6 +186,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     @Override
     protected void onDestroy() {
         unregisterReceiver(envio);
+        Escudo.esquecer(raiz);
         super.onDestroy();
     }
 
@@ -253,7 +219,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     private void sair(String mensagem) {
         relogio.removeCallbacksAndMessages(null);
-        Cortina.abrir();
+        Escudo.esconder();
         if (mensagem != null) Toast.makeText(getApplicationContext(), mensagem, Toast.LENGTH_LONG).show();
         startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -262,44 +228,17 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     // ---------- saída de emergência ----------
 
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                toqueX = e.getX();
-                toqueY = e.getY();
-                toqueNaFaixa = faixa != null && toqueY >= topoNaTela(faixa) - 10 * u;
-                break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL: // o sistema toma para si o gesto que começa na borda
-                double andou = Math.hypot(e.getX() - toqueX, e.getY() - toqueY);
-                if (toqueNaFaixa && andou > 32 * u) passadaDeDedo();
-                toqueNaFaixa = false;
-                break;
-            default:
-                break;
-        }
-        return super.dispatchTouchEvent(e);
-    }
-
-    private static int topoNaTela(View v) {
-        int[] p = new int[2];
-        v.getLocationInWindow(p);
-        return p[1];
-    }
-
     /**
-     * Conta uma passada, venha ela do toque na faixa, do gesto de início ou da cortina.
-     * O mesmo movimento pode chegar por dois caminhos, por isso o intervalo mínimo.
+     * Conta uma passada, feita no aparelho ou na tela de chamada.
      * Devolve true quando foi a última e o celular deve ser liberado.
      */
-    static boolean contarPassada(Context c, long intervaloMinimo) {
+    static boolean contarPassada(Context c) {
         long agora = SystemClock.elapsedRealtime();
-        if (agora - ultimaPassada < intervaloMinimo) return false;
+        if (agora - ultimaPassada < 150) return false;
         ultimaPassada = agora;
         if (!saida.passada(agora)) return false;
         new Config(c).suspenderPeriodoAtual();
-        Cortina.abrir();
+        Escudo.esconder();
         Toast.makeText(c.getApplicationContext(), "Saída de emergência. O RetroCell volta no próximo horário.",
                 Toast.LENGTH_LONG).show();
         return true;
@@ -310,7 +249,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     }
 
     private void passadaDeDedo() {
-        if (contarPassada(this, 150)) {
+        if (contarPassada(this)) {
             sair(null);
             return;
         }
