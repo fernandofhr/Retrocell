@@ -6,13 +6,24 @@ O RetroCell é um aplicativo Android que transforma o seu celular em um **celula
 
 > **Versão de testes.** O aplicativo ainda está sendo desenvolvido e pode ter falhas. Comece com períodos curtos, de uns 10 minutos.
 
+## Baixar
+
+**[Baixar o RetroCell.apk](https://github.com/fernandofhr/Retrocell/releases/latest/download/RetroCell.apk)** (Android 10 ou mais novo)
+
+1. Abra o arquivo no celular e autorize a instalação.
+2. Ao habilitar, ligue as permissões que o aplicativo pedir. Se o Android não deixar, toque em **Está bloqueado** e siga as instruções.
+
+O que mudou em cada versão está na [página de versões](https://github.com/fernandofhr/Retrocell/releases).
+
 ## Como funciona
 
-1. Escolha o horário e os dias da semana.
+1. Escolha os dias e horários. Dá para ter até 4 horários diferentes.
 2. Escolha até 3 aplicativos que vão continuar funcionando, como WhatsApp, mapas ou o do seu banco.
 3. Toque em **Habilitar RetroCell**.
 
 Quando chega a hora, a tela vira um celular antigo, com visor verde e teclas. No fim do período, tudo volta ao normal sozinho.
+
+Para focar na hora, use **Começar agora** e escolha de 30 minutos a 4 horas. O RetroCell também pode silenciar as notificações no período e mostra quanto tempo você passou no modo retrô nos últimos 7 dias.
 
 ## O que tem no celular antigo
 
@@ -46,16 +57,14 @@ O RetroCell não tem acesso à internet, não tem anúncios e não envia nenhum 
 | Acesso ao uso | Saber qual aplicativo foi aberto, sem ver o conteúdo da tela |
 | Sobrepor a outros apps | Manter o celular antigo na frente |
 | Telefone, SMS e contatos | Ligar, enviar mensagens e mostrar sua agenda |
+| Não perturbe (opcional) | Silenciar as notificações durante o período |
+| Bateria sem restrição (opcional) | Não ser fechado pelo celular no meio do período |
 
 ## O que ele não faz
 
 - Não impede de puxar a barra de notificações. Se um aplicativo bloqueado for aberto por ela, o RetroCell volta em seguida.
 - Não impede a desinstalação fora do horário. Ele ajuda quem quer se controlar, mas não é um controle parental.
 
-## Requisitos
-
-Android 10 ou mais novo.
-
 ## Para desenvolvedores
 
-O código está na ramificação [`primeira-versao`](https://github.com/fernandofhr/Retrocell/tree/primeira-versao). O arquivo [LEIA-ME.md](https://github.com/fernandofhr/Retrocell/blob/primeira-versao/LEIA-ME.md) explica como compilar, instalar e onde fica cada parte.
+O arquivo [LEIA-ME.md](LEIA-ME.md) explica como compilar, instalar e onde fica cada parte.

@@ -6,9 +6,8 @@ Aplicativo Android (10 ou mais novo) que transforma o celular em um celular anti
 
 **Pelo GitHub, sem instalar nada**
 
-1. Crie um repositório e envie todo o conteúdo desta pasta, inclusive a pasta oculta `.github`.
-2. Abra a aba **Actions** e espere "Gerar APK" terminar.
-3. Baixe **RetroCell-apk** no fim da página da execução e extraia o `app-debug.apk`.
+1. Cada envio para o repositório gera um APK na aba **Actions**, em **RetroCell-apk**.
+2. Para publicar uma versão, mude `versionCode` e `versionName` em `app/build.gradle`, escreva o que mudou em `NOVIDADES.md` e envie para a `main`. A página de Releases é criada sozinha.
 
 **Pelo Android Studio**
 
@@ -22,7 +21,7 @@ Abra esta pasta, espere sincronizar e use **Build > Build APK(s)**.
 
 O RetroCell não pede acessibilidade nem leitura de SMS. Essas permissões fazem o Google Play Protect barrar a instalação de APKs baixados pelo navegador.
 
-Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo instala por cima do anterior. Se o Android recusar, desinstale o antigo primeiro.
+A assinatura dos APKs é provisória e fica no cache do GitHub Actions, separada para cada ramificação. Um APK instala por cima de outro da mesma ramificação. Se o Android recusar, desinstale o antigo primeiro.
 
 ## Onde fica cada coisa
 
@@ -36,7 +35,9 @@ Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo insta
 | `Escudo` | Mantém o aparelho numa camada fixa, acima dos outros aplicativos |
 | `RaizView` | Percebe as passadas da saída de emergência |
 | `Regras` | Listas de aplicativos bloqueados e liberados |
-| `Agenda` | Contas de dias e horários |
+| `Agenda`, `Programa` | Contas de dias e horários |
+| `Config`, `Historico` | O que fica salvo no celular |
+| `Silencio` | "Não perturbe" durante o período |
 | `Saida` | Saída de emergência: 10 passadas, contagem a partir da 7ª |
 | `Cobrinha`, `Calculadora`, `Escrita`, `Mensagens` | As funções |
 

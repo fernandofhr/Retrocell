@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Random;
 import org.junit.Test;
 
@@ -34,6 +35,27 @@ public class LogicaTest {
         assertEquals(em(22, 19, 0), Agenda.proximoInicio(em(22, 10, 0), TERCA, 1140));
         assertEquals(em(29, 19, 0), Agenda.proximoInicio(em(22, 19, 1), TERCA, 1140));
         assertNull(Agenda.proximoInicio(em(22, 10, 0), 0, 1140));
+    }
+
+    @Test public void variosHorarios() {
+        List<Programa> l = Programa.ler("4,540,720;4,690,1080;1,840,900"); // terça 9-12, terça 11:30-18, domingo 14-15
+        assertEquals("4,540,720;4,690,1080;1,840,900", Programa.gravar(l));
+        assertEquals(em(22, 12, 0), Agenda.fimAtual(em(22, 10, 0), l));
+        assertEquals(em(22, 18, 0), Agenda.fimAtual(em(22, 11, 45), l));
+        assertNull(Agenda.fimAtual(em(22, 18, 0), l));
+        assertEquals(em(27, 14, 0), Agenda.proximoInicio(em(22, 18, 0), l));
+        assertNull(Agenda.proximoInicio(em(22, 18, 0), Programa.ler("")));
+    }
+
+    @Test public void historico() {
+        Historico h = Historico.ler("");
+        ZoneId z = ZoneId.of("America/Sao_Paulo");
+        h.periodo(em(21, 22, 0).toInstant().toEpochMilli(), em(22, 7, 0).toInstant().toEpochMilli(), z);
+        h.saida(em(22, 9, 0).toLocalDate());
+        h = Historico.ler(h.gravar());
+        assertArrayEquals(new int[]{540, 1}, h.semana(em(22, 9, 0).toLocalDate()));
+        assertArrayEquals(new int[]{420, 1}, h.semana(em(28, 9, 0).toLocalDate()));
+        assertArrayEquals(new int[]{0, 0}, h.semana(em(31, 9, 0).toLocalDate()));
     }
 
     @Test public void duracao() {

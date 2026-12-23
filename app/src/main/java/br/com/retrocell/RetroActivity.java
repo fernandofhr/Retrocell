@@ -88,6 +88,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         public void run() {
             if (tela != Tela.COBRA || !jogo.rodando) return;
             jogo.passo();
+            if (jogo.pontos > config.recorde()) config.recorde(jogo.pontos);
             mostrar();
             relogio.postDelayed(this, jogo.intervalo());
         }
@@ -228,7 +229,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         if (agora - ultimaPassada < 150) return false;
         ultimaPassada = agora;
         if (!saida.passada(agora)) return false;
-        new Config(c).suspenderPeriodoAtual();
+        new Config(c).saidaDeEmergencia();
         Escudo.esconder();
         Toast.makeText(c.getApplicationContext(), "Saída de emergência. O RetroCell volta no próximo horário.",
                 Toast.LENGTH_LONG).show();
@@ -414,6 +415,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     @Override
     public void tecla(char k) {
+        if (config.somDasTeclas()) SomDasTeclas.tocar(k);
         int d = k >= '0' && k <= '9' ? k - '0' : -1;
         switch (tela) {
             case INICIO:
@@ -706,7 +708,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         visor.dicaDir = "Voltar";
         switch (tela) {
             case INICIO:
-                visor.titulo = "Até " + Agenda.hora(config.fim());
+                visor.titulo = "Até " + config.horaDoFim();
                 visor.corpoCentralizado = true;
                 visor.grande = visor.hora;
                 visor.tamanhoGrande = 64;
@@ -778,7 +780,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.dicaEsq = "OK =";
                 break;
             case COBRA:
-                visor.titulo = "Pontos " + jogo.pontos;
+                visor.titulo = "Pontos " + jogo.pontos + "   Recorde " + config.recorde();
                 visor.jogo = jogo;
                 visor.dicaEsq = jogo.fim ? "Fim! OK Jogar" : jogo.rodando ? "OK Pausar" : "OK Jogar";
                 break;
@@ -787,7 +789,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.corpoCentralizado = true;
                 visor.iconeGrande = Icones.CADEADO;
                 visor.grande = "Faltam " + Agenda.duracao(config.ativoAte() - System.currentTimeMillis());
-                visor.corpo = "Seu celular volta ao normal às " + Agenda.hora(config.fim()) + ".";
+                visor.corpo = "Seu celular volta ao normal às " + config.horaDoFim() + ".";
                 visor.rodape = "Emergência? Passe o dedo 10 vezes na parte de baixo da tela.";
                 break;
         }

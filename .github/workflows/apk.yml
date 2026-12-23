@@ -1,9 +1,11 @@
 name: Gerar APK
 on:
   push:
+  schedule:
+    - cron: "17 5 */3 * *" # usa a assinatura provisória, para o GitHub não apagá-la por falta de uso
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # para criar a página da versão
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -24,10 +26,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk RetroCell.apk
       - name: Conferir permissões do APK
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=RetroCell.apk
           "$AAPT" dump permissions "$APK"
           "$(dirname "$AAPT")/apksigner" verify --print-certs "$APK" | grep SHA-256
           # estas fazem o Play Protect barrar a instalação fora da Play Store
@@ -37,4 +41,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: RetroCell-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: RetroCell.apk
+      - name: Publicar versão nova
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=v$(sed -n 's/.*versionName "\(.*\)"/\1/p' app/build.gradle)
+          if gh release view "$V" >/dev/null 2>&1; then
+            echo "$V já foi publicada"
+          else
+            gh release create "$V" RetroCell.apk --target "$GITHUB_SHA" --title "RetroCell $V" --notes-file NOVIDADES.md
+          fi

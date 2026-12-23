@@ -1,5 +1,6 @@
 package br.com.retrocell;
 
+import android.app.AlarmManager;
 import android.app.AppOpsManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -20,6 +21,9 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
+import android.widget.Toast;
+
+import java.time.ZonedDateTime;
 
 /**
  * Percebe qual aplicativo está aberto e volta para o celular antigo quando ele não está liberado.
@@ -28,6 +32,7 @@ import android.provider.Settings;
  */
 public final class VigiaService extends Service {
     private static final String CANAL = "vigia";
+    private static final String TROCA = "br.com.retrocell.TROCA";
     private static final long INTERVALO = 300;
 
     private final Handler relogio = new Handler(Looper.getMainLooper());
@@ -43,10 +48,16 @@ public final class VigiaService extends Service {
     private final Runnable olhar = new Runnable() {
         @Override
         public void run() {
-            if (config.ativoAte() == 0) {
+            long ate = config.ativoAte();
+            if (ate == 0) {
                 Escudo.esconder();
+                config.terminou();
+                Silencio.desligar(VigiaService.this, config);
+                if (!config.vigiar()) stopSelf();
                 return;
             }
+            config.valendo(ate);
+            Silencio.ligar(VigiaService.this, config);
             if (!energia.isInteractive()) return;
             if (!bloqueio.isKeyguardLocked()) {
                 lerAplicativoAtual();
@@ -81,6 +92,7 @@ public final class VigiaService extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             recomecar();
+            if (Intent.ACTION_TIME_TICK.equals(i.getAction())) avisarAntes();
         }
     };
 
@@ -98,8 +110,13 @@ public final class VigiaService extends Service {
     static void sincronizar(Context c) {
         Intent i = new Intent(c, VigiaService.class);
         try {
-            if (new Config(c).habilitado() && permissoesOk(c)) c.startForegroundService(i);
-            else c.stopService(i);
+            if (new Config(c).vigiar() && permissoesOk(c)) c.startForegroundService(i);
+            else {
+                c.stopService(i);
+                Config config = new Config(c);
+                config.terminou();
+                Silencio.desligar(c, config);
+            }
         } catch (IllegalStateException ignorado) {
             // o Android recusou iniciar agora; tenta de novo quando o RetroCell for aberto
         }
@@ -130,6 +147,9 @@ public final class VigiaService extends Service {
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(avisos, f);
+        IntentFilter t = new IntentFilter(TROCA);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(avisos, t, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(avisos, t);
         IntentFilter g = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(gestos, g, Context.RECEIVER_EXPORTED);
         else registerReceiver(gestos, g);
@@ -143,7 +163,7 @@ public final class VigiaService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!config.habilitado() || !permissoesOk(this)) {
+        if (!config.vigiar() || !permissoesOk(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -155,6 +175,29 @@ public final class VigiaService extends Service {
         relogio.removeCallbacks(olhar);
         if (config.ativoAte() > 0) regras.atualizar();
         olhar.run();
+        marcarProximaTroca();
+    }
+
+    /** Com a tela apagada não há aviso a cada minuto: um alarme garante a hora de começar e terminar. */
+    private void marcarProximaTroca() {
+        long quando = config.ativoAte();
+        if (quando == 0) {
+            ZonedDateTime p = config.proximoInicio();
+            if (p == null) return;
+            quando = p.toInstant().toEpochMilli();
+        }
+        PendingIntent aviso = PendingIntent.getBroadcast(this, 0, new Intent(TROCA).setPackage(getPackageName()),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quando + 500, aviso);
+    }
+
+    private void avisarAntes() {
+        ZonedDateTime p = config.ativoAte() > 0 ? null : config.proximoInicio();
+        if (p == null) return;
+        long falta = p.toInstant().toEpochMilli() - System.currentTimeMillis();
+        if (falta > 4 * 60_000 && falta <= 5 * 60_000) {
+            Toast.makeText(this, "O RetroCell começa em 5 minutos", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void lerAplicativoAtual() {

@@ -2,6 +2,7 @@ package br.com.retrocell;
 
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.List;
 
 /** Contas de horário. O dia marcado é o dia em que o modo retrô COMEÇA. */
 final class Agenda {
@@ -42,6 +43,25 @@ final class Agenda {
             if (diaMarcado(dias, indice(data)) && !comeca.isBefore(desde)) return comeca;
         }
         return null;
+    }
+
+    /** O fim mais distante entre os horários que estão valendo, ou null. */
+    static ZonedDateTime fimAtual(ZonedDateTime agora, List<Programa> programas) {
+        ZonedDateTime maior = null;
+        for (Programa p : programas) {
+            ZonedDateTime f = fimAtual(agora, p.dias, p.inicio, p.fim);
+            if (f != null && (maior == null || f.isAfter(maior))) maior = f;
+        }
+        return maior;
+    }
+
+    static ZonedDateTime proximoInicio(ZonedDateTime desde, List<Programa> programas) {
+        ZonedDateTime menor = null;
+        for (Programa p : programas) {
+            ZonedDateTime i = proximoInicio(desde, p.dias, p.inicio);
+            if (i != null && (menor == null || i.isBefore(menor))) menor = i;
+        }
+        return menor;
     }
 
     private static ZonedDateTime em(LocalDate data, int minutos, ZonedDateTime base) {

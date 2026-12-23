@@ -17,6 +17,7 @@ import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -28,22 +29,28 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.Collator;
+import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /** A única tela de configuração. */
 public final class MainActivity extends Activity {
     private static final int TINTA = 0xFF14202E, SUAVE = 0xFF3B4B5C, AZUL = 0xFF27405E,
             FUNDO = 0xFFDCE5EC, LARANJA = 0xFFF4743B, BRANCO = 0xFFFFFFFF;
     private static final int CHEIO = ViewGroup.LayoutParams.MATCH_PARENT, JUSTO = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    private static final int PEDIDO_BATERIA = 7;
 
     private static final class App {
         String pacote, nome, motivo;
@@ -59,6 +66,9 @@ public final class MainActivity extends Activity {
     /** A pessoa apertou "Habilitar" e foi até as configurações ligar as permissões. */
     private boolean habilitando;
     private AlertDialog pergunta;
+    /** Pedido de "Começar agora" em andamento, ou 0. */
+    private int minutosAgora;
+    private boolean querSilencio;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -68,6 +78,7 @@ public final class MainActivity extends Activity {
         media = getResources().getFont(R.font.rubik_medium);
         negrito = getResources().getFont(R.font.rubik_bold);
         habilitando = b != null && b.getBoolean("habilitando");
+        minutosAgora = b == null ? 0 : b.getInt("minutosAgora");
 
         ScrollView rolagem = new ScrollView(this);
         rolagem.setFillViewport(true);
@@ -95,6 +106,7 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         b.putBoolean("habilitando", habilitando);
+        b.putInt("minutosAgora", minutosAgora);
     }
 
     @Override
@@ -104,7 +116,11 @@ public final class MainActivity extends Activity {
         boolean vigia = VigiaService.permissoesOk(this);
         if (habilitando && vigia) {
             habilitando = false;
-            config.habilitado(true);
+            guardarModo();
+        }
+        if (querSilencio) {
+            querSilencio = false;
+            config.silenciar(Silencio.pode(this));
         }
         VigiaService.sincronizar(this);
         if (vigia && config.ativoAte() > 0) {
@@ -132,12 +148,16 @@ public final class MainActivity extends Activity {
         por(texto("Seu celular vira um celular antigo no horário que você escolher.", 16, normal, SUAVE), 4);
         if (ligado) por(situacao(vigia), 16);
 
-        por(titulo("Horário", resumoDias()), 26);
-        LinearLayout horas = new LinearLayout(this);
-        horas.addView(horario("Começa", true), metade(0));
-        horas.addView(horario("Termina", false), metade(12));
-        por(horas, 12);
-        por(dias(), 12);
+        List<Programa> programas = config.programas();
+        for (int i = 0; i < programas.size(); i++) porPrograma(programas, i);
+        if (programas.size() < Programa.MAXIMO) {
+            por(ligacao("+ Adicionar outro horário", v -> {
+                List<Programa> lista = config.programas();
+                lista.add(new Programa(0b1000001, 14 * 60, 18 * 60));
+                config.programas(lista);
+                mudou();
+            }), 8);
+        }
 
         List<String> apps = appsInstalados();
         por(titulo("Aplicativos liberados", apps.size() + " de " + Config.MAX_APPS), 26);
@@ -147,6 +167,25 @@ public final class MainActivity extends Activity {
         }
         por(vagas, 12);
         por(texto("Ligação, SMS, câmera, galeria, calculadora e cobrinha já vêm liberados.", 14, normal, SUAVE), 10);
+
+        por(titulo("Extras", ""), 26);
+        por(chave("Silenciar notificações no período",
+                "Ligações e alarmes continuam tocando. Mensagens, inclusive do WhatsApp, chegam sem som.",
+                config.silenciar() && Silencio.pode(this), this::trocarSilencio), 10);
+        por(chave("Som das teclas", "Toque de teclado antigo. Não toca com o celular no silencioso.",
+                config.somDasTeclas(), v -> {
+                    config.somDasTeclas(v);
+                    desenhar();
+                }), 8);
+        if (vigia && !bateriaLiberada()) {
+            TextView b = texto("A economia de bateria pode fechar o RetroCell no meio do período. Toque para liberar.",
+                    15, media, TINTA);
+            b.setPadding(dp(16), dp(14), dp(16), dp(14));
+            b.setBackground(toque(0xFFF6D9A8, 14));
+            clicavel(b, v -> pedirBateria());
+            por(b, 8);
+        }
+        porSemana();
 
         View espaco = new View(this);
         conteudo.addView(espaco, new LinearLayout.LayoutParams(CHEIO, 0, 1));
@@ -166,11 +205,126 @@ public final class MainActivity extends Activity {
             }
         });
         por(botao, 26);
+        TextView agora = texto("Começar agora", 18, negrito, AZUL);
+        agora.setGravity(Gravity.CENTER);
+        agora.setMinHeight(dp(60));
+        GradientDrawable borda = caixa(FUNDO, 16);
+        borda.setStroke(dp(2), AZUL);
+        agora.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000), borda, null));
+        clicavel(agora, v -> comecarAgora());
+        por(agora, 12);
+    }
+
+    private void porPrograma(List<Programa> programas, int indice) {
+        Programa p = programas.get(indice);
+        String nome = programas.size() == 1 ? "Horário" : "Horário " + (indice + 1);
+        por(titulo(nome, resumoDias(p.dias)), 26);
+        LinearLayout horas = new LinearLayout(this);
+        horas.addView(horario("Começa", p.inicio, v -> gravar(indice, p.dias, v, p.fim)), metade(0));
+        horas.addView(horario("Termina", p.fim, v -> gravar(indice, p.dias, p.inicio, v)), metade(12));
+        por(horas, 12);
+        por(dias(p.dias, v -> gravar(indice, v, p.inicio, p.fim)), 12);
+        if (programas.size() > 1) {
+            por(ligacao("Remover " + nome.toLowerCase(Locale.ROOT), v -> {
+                List<Programa> lista = config.programas();
+                lista.remove(indice);
+                config.programas(lista);
+                mudou();
+            }), 4);
+        }
+    }
+
+    private void gravar(int indice, int dias, int inicio, int fim) {
+        List<Programa> lista = config.programas();
+        lista.set(indice, new Programa(dias, inicio, fim));
+        config.programas(lista);
+        mudou();
+    }
+
+    private void porSemana() {
+        int[] semana = config.historico().semana(LocalDate.now());
+        if (semana[0] == 0 && semana[1] == 0) return;
+        por(titulo("Últimos 7 dias", ""), 26);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(16), dp(14), dp(16), dp(14));
+        l.setBackground(caixa(BRANCO, 14));
+        l.addView(texto(Agenda.duracao(semana[0] * 60_000L), 30, negrito, TINTA));
+        l.addView(texto("no modo retrô", 15, normal, SUAVE));
+        TextView s = texto(semana[1] == 0 ? "Nenhuma saída de emergência"
+                : semana[1] == 1 ? "1 saída de emergência" : semana[1] + " saídas de emergência", 15, media, TINTA);
+        s.setPadding(0, dp(8), 0, 0);
+        l.addView(s);
+        por(l, 12);
+    }
+
+    private View ligacao(String nome, View.OnClickListener acao) {
+        TextView t = texto(nome, 16, media, AZUL);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinHeight(dp(48));
+        clicavel(t, acao);
+        return t;
+    }
+
+    private View chave(String nome, String detalhe, boolean ligada, Consumer<Boolean> aoTrocar) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(16), dp(12), dp(12), dp(12));
+        l.setBackground(toque(BRANCO, 14));
+        LinearLayout nomes = new LinearLayout(this);
+        nomes.setOrientation(LinearLayout.VERTICAL);
+        nomes.addView(texto(nome, 16, media, TINTA));
+        nomes.addView(texto(detalhe, 14, normal, SUAVE));
+        l.addView(nomes, new LinearLayout.LayoutParams(0, JUSTO, 1));
+        Switch s = new Switch(this);
+        s.setChecked(ligada);
+        s.setContentDescription(nome);
+        s.setOnCheckedChangeListener((v, sim) -> aoTrocar.accept(sim));
+        l.addView(s);
+        l.setOnClickListener(v -> s.toggle());
+        return l;
+    }
+
+    private void trocarSilencio(boolean sim) {
+        if (sim && !Silencio.pode(this)) {
+            querSilencio = true;
+            avisar("Procure RetroCell na lista e permita");
+            abrir(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            return;
+        }
+        config.silenciar(sim);
+        desenhar();
+    }
+
+    private boolean bateriaLiberada() {
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void pedirBateria() {
+        config.marcarPedidoDeBateria();
+        abrir(pedidoDeBateria());
+    }
+
+    private Intent pedidoDeBateria() {
+        return new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.fromParts("package", getPackageName(), null));
+    }
+
+    private void comecarAgora() {
+        int[] minutos = {30, 60, 120, 240};
+        new AlertDialog.Builder(this)
+                .setTitle("Começar agora por")
+                .setItems(new CharSequence[]{"30 minutos", "1 hora", "2 horas", "4 horas"}, (d, i) -> {
+                    minutosAgora = minutos[i];
+                    pedirPermissoes();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private View situacao(boolean vigia) {
         ZonedDateTime p = config.proximoInicio();
-        String quando = p == null ? "" : Agenda.DIAS[Agenda.indice(p.toLocalDate())] + ", "
+        String quando = p == null ? "em breve" : Agenda.DIAS[Agenda.indice(p.toLocalDate())] + ", "
                 + String.format(Locale.ROOT, "%02d:%02d", p.getHour(), p.getMinute());
         TextView t = texto(vigia ? "Habilitado. Começa " + quando + "."
                 : "Uma permissão foi desligada e o RetroCell não funciona sem ela. Toque aqui para ligar de novo.",
@@ -181,8 +335,8 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    private String resumoDias() {
-        int n = Integer.bitCount(config.dias());
+    private static String resumoDias(int dias) {
+        int n = Integer.bitCount(dias);
         return n == 7 ? "Todos os dias" : n + (n == 1 ? " dia" : " dias") + " por semana";
     }
 
@@ -196,8 +350,7 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    private View horario(String rotulo, boolean inicio) {
-        int valor = inicio ? config.inicio() : config.fim();
+    private View horario(String rotulo, int valor, IntConsumer gravar) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(14), dp(12), dp(14), dp(14));
@@ -206,27 +359,21 @@ public final class MainActivity extends Activity {
         TextView h = texto(Agenda.hora(valor), 34, negrito, TINTA);
         h.setContentDescription(rotulo + " às " + Agenda.hora(valor) + ". Toque para escolher a hora.");
         clicavel(h, v -> new TimePickerDialog(this,
-                (d, hora, min) -> gravarHora(inicio, hora * 60 + min), valor / 60, valor % 60, true).show());
+                (d, hora, min) -> gravar.accept(hora * 60 + min), valor / 60, valor % 60, true).show());
         l.addView(h);
         LinearLayout botoes = new LinearLayout(this);
-        botoes.addView(passo("−", rotulo + ": 30 minutos antes", v -> gravarHora(inicio, valor - 30)), metade(0));
-        botoes.addView(passo("+", rotulo + ": 30 minutos depois", v -> gravarHora(inicio, valor + 30)), metade(8));
+        botoes.addView(passo("−", rotulo + ": 30 minutos antes", v -> gravar.accept((valor + 1410) % 1440)), metade(0));
+        botoes.addView(passo("+", rotulo + ": 30 minutos depois", v -> gravar.accept((valor + 30) % 1440)), metade(8));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(CHEIO, JUSTO);
         p.topMargin = dp(8);
         l.addView(botoes, p);
         return l;
     }
 
-    private void gravarHora(boolean inicio, int minutos) {
-        int v = (minutos + 1440) % 1440;
-        if (inicio) config.inicio(v);
-        else config.fim(v);
-        mudou();
-    }
-
     /** Mudança com o RetroCell habilitado pode fazer o período começar agora mesmo. */
     private void mudou() {
-        if (config.habilitado() && VigiaService.permissoesOk(this) && config.ativoAte() > 0) {
+        if (VigiaService.permissoesOk(this) && config.ativoAte() > 0) {
+            VigiaService.sincronizar(this);
             startActivity(new Intent(this, RetroActivity.class));
             finish();
         } else {
@@ -244,24 +391,23 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    private View dias() {
+    private View dias(int marcados, IntConsumer gravar) {
         LinearLayout l = new LinearLayout(this);
         for (int i = 0; i < 7; i++) {
             int dia = i;
-            boolean sim = Agenda.diaMarcado(config.dias(), i);
+            boolean sim = Agenda.diaMarcado(marcados, i);
             TextView t = texto(Agenda.DIAS[i].substring(0, 1).toUpperCase(Locale.ROOT), 16, negrito, sim ? BRANCO : SUAVE);
             t.setGravity(Gravity.CENTER);
             t.setMinHeight(dp(48));
             t.setContentDescription(Agenda.DIAS[i] + (sim ? ", marcado" : ", desmarcado"));
             t.setBackground(toque(sim ? AZUL : BRANCO, 12));
             clicavel(t, v -> {
-                int novo = config.dias() ^ (1 << dia);
+                int novo = marcados ^ (1 << dia);
                 if (novo == 0) {
                     avisar("Deixe pelo menos um dia marcado");
                     return;
                 }
-                config.dias(novo);
-                mudou();
+                gravar.accept(novo);
             });
             l.addView(t, metade(i == 0 ? 0 : 6));
         }
@@ -440,17 +586,19 @@ public final class MainActivity extends Activity {
     // ---------- habilitar ----------
 
     private void confirmar() {
-        ZonedDateTime agora = ZonedDateTime.now();
-        boolean ja = Agenda.fimAtual(agora, config.dias(), config.inicio(), config.fim()) != null;
-        String texto = (ja ? "O celular antigo começa agora e vai até " + Agenda.hora(config.fim()) + "."
-                : "Nos dias marcados, das " + Agenda.hora(config.inicio()) + " às " + Agenda.hora(config.fim())
-                + ", só vai funcionar o que está liberado.")
+        ZonedDateTime fim = Agenda.fimAtual(ZonedDateTime.now(), config.programas());
+        String texto = (fim != null
+                ? "O celular antigo começa agora e vai até " + Agenda.hora(fim.getHour() * 60 + fim.getMinute()) + "."
+                : "Nos dias e horários marcados, só vai funcionar o que está liberado.")
                 + "\n\nNesse período não dá para mudar a configuração."
                 + "\n\nEm uma emergência, passe o dedo 10 vezes na parte de baixo da tela para sair.";
         new AlertDialog.Builder(this)
                 .setTitle("Habilitar o RetroCell?")
                 .setMessage(texto)
-                .setPositiveButton("Habilitar", (d, w) -> pedirPermissoes())
+                .setPositiveButton("Habilitar", (d, w) -> {
+                    minutosAgora = 0;
+                    pedirPermissoes();
+                })
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
@@ -477,9 +625,31 @@ public final class MainActivity extends Activity {
             explicarPermissao();
             return;
         }
-        config.habilitado(true);
-        VigiaService.sincronizar(this);
+        if (!bateriaLiberada() && !config.pediuBateria()) {
+            config.marcarPedidoDeBateria();
+            try {
+                startActivityForResult(pedidoDeBateria(), PEDIDO_BATERIA);
+                return;
+            } catch (ActivityNotFoundException ignorado) {
+                // sem essa tela no aparelho, segue sem a exceção
+            }
+        }
+        guardarModo();
         mudou();
+    }
+
+    @Override
+    protected void onActivityResult(int codigo, int resultado, Intent dados) {
+        super.onActivityResult(codigo, resultado, dados);
+        // qualquer que seja a resposta; o onResume, logo depois, abre o aparelho se já for a hora
+        if (codigo == PEDIDO_BATERIA) guardarModo();
+    }
+
+    private void guardarModo() {
+        if (minutosAgora > 0) config.comecarAgora(minutosAgora);
+        else config.habilitado(true);
+        minutosAgora = 0;
+        VigiaService.sincronizar(this);
     }
 
     /** Pede uma permissão especial por vez. Volta aqui pelo onResume até as duas estarem ligadas. */
