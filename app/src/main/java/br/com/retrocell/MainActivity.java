@@ -457,8 +457,7 @@ public final class MainActivity extends Activity {
 
     private void pedirPermissoes() {
         List<String> faltam = new ArrayList<>();
-        for (String p : new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE,
-                Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.SEND_SMS,
+        for (String p : new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS,
                 Manifest.permission.READ_CONTACTS}) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) faltam.add(p);
         }

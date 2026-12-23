@@ -152,7 +152,6 @@ public final class VigiaService extends Service {
     }
 
     private void recomecar() {
-        ChamadaRetro.escutar(this);
         relogio.removeCallbacks(olhar);
         if (config.ativoAte() > 0) regras.atualizar();
         olhar.run();

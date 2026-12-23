@@ -33,7 +33,6 @@ Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo insta
 | `VisorView`, `TeclaView`, `Icones` | Desenho do visor e das teclas |
 | `VigiaService` | Percebe o aplicativo aberto e volta para o celular antigo |
 | `Aparelho` | Monta o corpo do celular antigo |
-| `ChamadaRetro` | Tela de chamada por cima da original |
 | `Escudo` | Mantém o aparelho numa camada fixa, acima dos outros aplicativos |
 | `RaizView` | Percebe as passadas da saída de emergência |
 | `Regras` | Listas de aplicativos bloqueados e liberados |

@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -48,7 +49,6 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     private final Calculadora calculadora = new Calculadora();
     private final Handler relogio = new Handler(Looper.getMainLooper());
-    /** Compartilhada com a tela de chamada. */
     private static final Saida saida = new Saida();
     private static long ultimaPassada;
     private final Cobrinha jogo = new Cobrinha(new Random());
@@ -63,8 +63,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     private Tela depoisDoContato = Tela.LIGAR;
     private int selecionado, ultimoDoMenu;
     private String numero = "", nomeDestino = "", status = "";
-    private String destinoDaLigacao = "";
-    private boolean pediuTela, contatosPeloMenu;
+    private boolean contatosPeloMenu;
     private int partesPendentes;
     private List<String> apps = new ArrayList<>();
     private List<VisorView.Item> menu = new ArrayList<>();
@@ -221,7 +220,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     // ---------- saída de emergência ----------
 
     /**
-     * Conta uma passada, feita no aparelho ou na tela de chamada.
+     * Conta uma passada.
      * Devolve true quando foi a última e o celular deve ser liberado.
      */
     static boolean contarPassada(Context c) {
@@ -234,10 +233,6 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         Toast.makeText(c.getApplicationContext(), "Saída de emergência. O RetroCell volta no próximo horário.",
                 Toast.LENGTH_LONG).show();
         return true;
-    }
-
-    static int contagemDaSaida() {
-        return saida.contagem(SystemClock.elapsedRealtime());
     }
 
     private void passadaDeDedo() {
@@ -306,7 +301,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         switch (tela) {
             case INICIO: ir(Tela.MENU); break;
             case MENU: abrirDoMenu(); break;
-            case LIGAR: ligar(numero, numero); break;
+            case LIGAR: ligar(numero); break;
             case CONTATOS: escolherContato(); break;
             case SMS_MENU:
                 if (selecionado == 0) novaMensagem();
@@ -526,9 +521,9 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     @Override
     public void verde() {
-        if (ChamadaRetro.emCurso) ChamadaRetro.telaNormal(this);
-        else if (tela == Tela.LIGAR) ligar(numero, numero);
-        else if (tela == Tela.CONTATOS && selecionado < contatos.size()) ligar(contatos.get(selecionado).numero, contatos.get(selecionado).nome);
+        if (emChamada()) abrirTelefone();
+        else if (tela == Tela.LIGAR) ligar(numero);
+        else if (tela == Tela.CONTATOS && selecionado < contatos.size()) ligar(contatos.get(selecionado).numero);
         else {
             numero = "";
             ir(Tela.LIGAR);
@@ -537,22 +532,16 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
 
     // ---------- ligação e contatos ----------
 
-    private void ligar(String destino, String nome) {
+    private void ligar(String destino) {
         if (destino.isEmpty()) return;
         numero = destino;
-        destinoDaLigacao = nome;
         Uri tel = Uri.fromParts("tel", destino, null);
         // o Android não deixa discar emergência direto: abre o telefone com o número pronto
         boolean direto = !emergencia(destino);
-        boolean faltaTela = !Mensagens.pode(this, Manifest.permission.READ_PHONE_STATE)
-                || !Mensagens.pode(this, Manifest.permission.ANSWER_PHONE_CALLS);
-        if (direto && (!Mensagens.pode(this, Manifest.permission.CALL_PHONE) || (faltaTela && !pediuTela))) {
-            pediuTela = true; // a tela de chamada retrô é opcional: pede uma vez e liga assim mesmo
-            pedir(new String[]{Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE,
-                    Manifest.permission.ANSWER_PHONE_CALLS}, 1);
+        if (direto && !Mensagens.pode(this, Manifest.permission.CALL_PHONE)) {
+            pedir(new String[]{Manifest.permission.CALL_PHONE}, 1);
             return;
         }
-        if (direto) ChamadaRetro.vaiLigar(this, nome);
         try {
             startActivity(new Intent(direto ? Intent.ACTION_CALL : Intent.ACTION_DIAL, tel)
                     .putExtra(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, config.vivaVoz())
@@ -561,6 +550,15 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
             status = "Este aparelho não faz ligações";
             mostrar();
         }
+    }
+
+    private boolean emChamada() {
+        return getSystemService(AudioManager.class).getMode() == AudioManager.MODE_IN_CALL;
+    }
+
+    /** O telefone do celular mostra a chamada em andamento. */
+    private void abrirTelefone() {
+        abrirAplicativo(getSystemService(TelecomManager.class).getDefaultDialerPackage());
     }
 
     private boolean emergencia(String n) {
@@ -604,7 +602,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
             nomeDestino = c.nome;
             ir(Tela.SMS_ESCREVER);
         } else {
-            ligar(c.numero, c.nome);
+            ligar(c.numero);
         }
     }
 
@@ -681,7 +679,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
         } else if (!sim) {
             status = "Sem permissão para esta função";
         } else if (codigo == 1) {
-            ligar(numero, destinoDaLigacao);
+            ligar(numero);
         } else if (codigo == 2) {
             abrirContatos(contatosPeloMenu);
         }
@@ -715,7 +713,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.corpo = new SimpleDateFormat("EEEE, d 'de' MMMM", new Locale("pt", "BR")).format(new Date());
                 visor.hora = "";
                 visor.dicaEsq = "OK Menu";
-                visor.dicaDir = ChamadaRetro.emCurso ? "Verde: chamada" : "";
+                visor.dicaDir = emChamada() ? "Ver chamada" : "";
                 break;
             case MENU:
                 visor.titulo = status.isEmpty() ? "Menu" : status;
