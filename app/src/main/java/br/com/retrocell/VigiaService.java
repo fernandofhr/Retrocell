@@ -1,6 +1,7 @@
 package br.com.retrocell;
 
 import android.app.AppOpsManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,6 +13,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -26,13 +28,14 @@ import android.provider.Settings;
  */
 public final class VigiaService extends Service {
     private static final String CANAL = "vigia";
-    private static final long INTERVALO = 600;
+    private static final long INTERVALO = 300;
 
     private final Handler relogio = new Handler(Looper.getMainLooper());
     private Config config;
     private Regras regras;
     private UsageStatsManager uso;
     private PowerManager energia;
+    private KeyguardManager bloqueio;
     private String atual;
     private long lidoAte;
 
@@ -41,8 +44,10 @@ public final class VigiaService extends Service {
         public void run() {
             if (!energia.isInteractive() || config.ativoAte() == 0) return;
             lerAplicativoAtual();
-            boolean naConfiguracao = getPackageName().equals(atual) && !RetroActivity.visivel;
-            if (atual == null || naConfiguracao || regras.deveBloquear(atual)) abrirAparelho();
+            if (!RetroActivity.visivel && !bloqueio.isKeyguardLocked()
+                    && (atual == null || MainActivity.visivel || regras.deveBloquear(atual))) {
+                Cortina.fechar(VigiaService.this);
+            }
             relogio.postDelayed(this, INTERVALO);
         }
     };
@@ -52,6 +57,16 @@ public final class VigiaService extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             recomecar();
+        }
+    };
+
+    /** Início ou recentes apertados dentro de um aplicativo liberado: volta ao aparelho na hora. */
+    private final BroadcastReceiver gestos = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            String motivo = i.getStringExtra("reason");
+            if (motivo == null || !(motivo.contains("home") || motivo.contains("recent"))) return;
+            if (!RetroActivity.visivel) Cortina.fechar(c);
         }
     };
 
@@ -83,6 +98,7 @@ public final class VigiaService extends Service {
         regras = new Regras(this);
         uso = getSystemService(UsageStatsManager.class);
         energia = getSystemService(PowerManager.class);
+        bloqueio = getSystemService(KeyguardManager.class);
         lidoAte = System.currentTimeMillis() - 60 * 60_000;
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_SCREEN_ON);
@@ -90,6 +106,9 @@ public final class VigiaService extends Service {
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(avisos, f);
+        IntentFilter g = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(gestos, g, Context.RECEIVER_EXPORTED);
+        else registerReceiver(gestos, g);
     }
 
     @Override
@@ -129,10 +148,6 @@ public final class VigiaService extends Service {
         lidoAte = Math.max(lidoAte, agora - 3_000);
     }
 
-    private void abrirAparelho() {
-        startActivity(new Intent(this, RetroActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
     private Notification notificacao() {
         NotificationChannel canal = new NotificationChannel(CANAL, "RetroCell habilitado",
                 NotificationManager.IMPORTANCE_MIN);
@@ -153,6 +168,7 @@ public final class VigiaService extends Service {
     public void onDestroy() {
         relogio.removeCallbacksAndMessages(null);
         unregisterReceiver(avisos);
+        unregisterReceiver(gestos);
         super.onDestroy();
     }
 

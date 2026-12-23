@@ -49,6 +49,10 @@ final class Config {
         return f == null ? 0 : f.toInstant().toEpochMilli();
     }
 
+    boolean suspenso() {
+        return System.currentTimeMillis() < p.getLong("suspensoAte", 0);
+    }
+
     /** Saída de emergência: libera o celular até o fim do período atual. */
     void suspenderPeriodoAtual() {
         long ate = ativoAte();

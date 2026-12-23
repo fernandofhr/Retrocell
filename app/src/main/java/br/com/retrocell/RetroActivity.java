@@ -8,10 +8,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -53,14 +56,18 @@ public final class RetroActivity extends Activity {
             new HashSet<>(Arrays.asList("190", "191", "192", "193", "199", "112", "911"));
 
     private final Handler relogio = new Handler(Looper.getMainLooper());
-    private final Saida saida = new Saida();
+    /** Compartilhada com a Cortina: a contagem continua mesmo se o gesto tirar o aparelho da frente. */
+    private static final Saida saida = new Saida();
+    private static long ultimaPassada;
     private final Cobrinha jogo = new Cobrinha(new Random());
     private final TecladoAntigo digitacao = new TecladoAntigo(480);
 
     private Config config;
     private float u;
     private Typeface media, negrito;
-    private FrameLayout moldura;
+    private FrameLayout raiz, moldura;
+    /** Saída legítima: um aplicativo liberado, uma ligação ou um pedido de permissão. */
+    private boolean saidaPermitida;
     private VisorView visor;
     private View faixa;
     private CameraAntiga camera;
@@ -83,7 +90,7 @@ public final class RetroActivity extends Activity {
         @Override
         public void run() {
             if (config.ativoAte() == 0) {
-                sair("O RetroCell terminou. Seu celular voltou ao normal.");
+                sair(config.suspenso() ? null : "O RetroCell terminou. Seu celular voltou ao normal.");
                 return;
             }
             mostrar();
@@ -128,16 +135,16 @@ public final class RetroActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(envio, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(envio, f);
 
-        FrameLayout raiz = new FrameLayout(this);
+        raiz = new FrameLayout(this);
         raiz.setBackgroundColor(FUNDO);
         setContentView(raiz);
         // monta quando o tamanho real da tela é conhecido
         raiz.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
-            if (r - l != or - ol || bt - t != ob - ot) raiz.post(() -> montar(raiz));
+            if (r - l != or - ol || bt - t != ob - ot) raiz.post(this::montar);
         });
     }
 
-    private void montar(FrameLayout raiz) {
+    private void montar() {
         fecharCamera();
         raiz.removeAllViews();
         WindowInsets margens = raiz.getRootWindowInsets();
@@ -260,6 +267,8 @@ public final class RetroActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visivel = true;
+        saidaPermitida = false;
+        Cortina.aparelhoNaFrente();
         esconderBarras();
         if (visor != null) {
             carregarMenu();
@@ -268,6 +277,43 @@ public final class RetroActivity extends Activity {
         }
         relogio.removeCallbacks(aCadaSegundo);
         aCadaSegundo.run();
+    }
+
+    /** Gesto de início ou de recentes: o aparelho não sai da frente. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (saidaPermitida || config.ativoAte() == 0) return;
+        // sem foco, a cortina de notificações está aberta: pode ser um aplicativo liberado,
+        // e o VigiaService decide. Com uma chamada chegando, a tela é do telefone.
+        int audio = getSystemService(AudioManager.class).getMode();
+        if (!hasWindowFocus() || audio != AudioManager.MODE_NORMAL) return;
+        visivel = false;
+        fotografarTela();
+        if (contarPassada(this, 900)) return;
+        Cortina.fechar(this);
+    }
+
+    private void fotografarTela() {
+        if (raiz == null || raiz.getWidth() == 0 || visor == null) return;
+        try {
+            Bitmap b = Bitmap.createBitmap(raiz.getWidth(), raiz.getHeight(), Bitmap.Config.RGB_565);
+            raiz.draw(new Canvas(b));
+            Cortina.imagem = b;
+        } catch (OutOfMemoryError | RuntimeException ignorado) {
+            // a cortina fica lisa, só com a cor do aparelho
+        }
+    }
+
+    @Override
+    public void startActivity(Intent i) {
+        saidaPermitida = true;
+        super.startActivity(i);
+    }
+
+    private void pedir(String[] permissoes, int codigo) {
+        saidaPermitida = true;
+        requestPermissions(permissoes, codigo);
     }
 
     @Override
@@ -314,7 +360,8 @@ public final class RetroActivity extends Activity {
 
     private void sair(String mensagem) {
         relogio.removeCallbacksAndMessages(null);
-        Toast.makeText(getApplicationContext(), mensagem, Toast.LENGTH_LONG).show();
+        Cortina.abrir();
+        if (mensagem != null) Toast.makeText(getApplicationContext(), mensagem, Toast.LENGTH_LONG).show();
         startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finishAndRemoveTask();
@@ -348,12 +395,29 @@ public final class RetroActivity extends Activity {
         return p[1];
     }
 
+    /**
+     * Conta uma passada, venha ela do toque na faixa, do gesto de início ou da cortina.
+     * O mesmo movimento pode chegar por dois caminhos, por isso o intervalo mínimo.
+     * Devolve true quando foi a última e o celular deve ser liberado.
+     */
+    static boolean contarPassada(Context c, long intervaloMinimo) {
+        long agora = SystemClock.elapsedRealtime();
+        if (agora - ultimaPassada < intervaloMinimo) return false;
+        ultimaPassada = agora;
+        if (!saida.passada(agora)) return false;
+        new Config(c).suspenderPeriodoAtual();
+        Cortina.abrir();
+        Toast.makeText(c.getApplicationContext(), "Saída de emergência. O RetroCell volta no próximo horário.",
+                Toast.LENGTH_LONG).show();
+        return true;
+    }
+
     private void passadaDeDedo() {
-        if (saida.passada(SystemClock.elapsedRealtime())) {
-            config.suspenderPeriodoAtual();
-            sair("Saída de emergência. O RetroCell volta no próximo horário.");
+        if (contarPassada(this, 150)) {
+            sair(null);
             return;
         }
+        esconderBarras();
         if (saida.contagem(SystemClock.elapsedRealtime()) > 0) jogo.rodando = false;
         mostrar();
     }
@@ -560,7 +624,7 @@ public final class RetroActivity extends Activity {
         // o Android não deixa discar emergência direto: abre o telefone com o número pronto
         boolean direto = !emergencia(destino);
         if (direto && !Mensagens.pode(this, Manifest.permission.CALL_PHONE)) {
-            requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 1);
+            pedir(new String[]{Manifest.permission.CALL_PHONE}, 1);
             return;
         }
         try {
@@ -584,7 +648,7 @@ public final class RetroActivity extends Activity {
 
     private void abrirContatos() {
         if (!Mensagens.pode(this, Manifest.permission.READ_CONTACTS)) {
-            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2);
+            pedir(new String[]{Manifest.permission.READ_CONTACTS}, 2);
             return;
         }
         depoisDoContato = tela;
@@ -664,7 +728,7 @@ public final class RetroActivity extends Activity {
         String texto = digitacao.texto.toString().trim();
         if (texto.isEmpty() || partesPendentes > 0) return;
         if (!Mensagens.pode(this, Manifest.permission.SEND_SMS)) {
-            requestPermissions(new String[]{Manifest.permission.SEND_SMS}, 4);
+            pedir(new String[]{Manifest.permission.SEND_SMS}, 4);
             return;
         }
         try {
@@ -684,7 +748,7 @@ public final class RetroActivity extends Activity {
         if (camera != null || visor == null) return;
         if (!Mensagens.pode(this, Manifest.permission.CAMERA)) {
             avisoCamera = "Sem permissão";
-            requestPermissions(new String[]{Manifest.permission.CAMERA}, 5);
+            pedir(new String[]{Manifest.permission.CAMERA}, 5);
             return;
         }
         camera = new CameraAntiga(this, aviso -> {

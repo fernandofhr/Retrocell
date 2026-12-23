@@ -22,7 +22,7 @@ Abra esta pasta, espere sincronizar e use **Build > Build APK(s)**.
 
 O RetroCell não pede acessibilidade nem leitura de SMS. Essas permissões fazem o Google Play Protect barrar a instalação de APKs baixados pelo navegador.
 
-Cada APK feito pelo GitHub tem uma assinatura de teste diferente. Para instalar um novo, desinstale o anterior.
+Os APKs feitos pelo GitHub usam a mesma assinatura de teste, então o novo instala por cima do anterior. Se o Android recusar, desinstale o antigo primeiro.
 
 ## Onde fica cada coisa
 
@@ -32,6 +32,7 @@ Cada APK feito pelo GitHub tem uma assinatura de teste diferente. Para instalar 
 | `RetroActivity` | O celular antigo |
 | `VisorView`, `TeclaView`, `Icones` | Desenho do visor e das teclas |
 | `VigiaService` | Percebe o aplicativo aberto e volta para o celular antigo |
+| `Cortina` | Cobre a tela original enquanto o RetroCell volta |
 | `Regras` | Listas de aplicativos bloqueados e liberados |
 | `Agenda` | Contas de dias e horários |
 | `Saida` | Saída de emergência: 10 passadas, contagem a partir da 7ª |

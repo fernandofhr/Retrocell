@@ -50,6 +50,9 @@ public final class MainActivity extends Activity {
         Drawable icone;
     }
 
+    /** O VigiaService consulta para saber se a configuração está aberta. */
+    static boolean visivel;
+
     private Config config;
     private Typeface normal, media, negrito;
     private LinearLayout conteudo;
@@ -97,6 +100,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        visivel = true;
         boolean vigia = VigiaService.permissoesOk(this);
         if (habilitando && vigia) {
             habilitando = false;
@@ -110,6 +114,12 @@ public final class MainActivity extends Activity {
         }
         desenhar();
         if (habilitando) explicarPermissao();
+    }
+
+    @Override
+    protected void onPause() {
+        visivel = false;
+        super.onPause();
     }
 
     // ---------- tela ----------
