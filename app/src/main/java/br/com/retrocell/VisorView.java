@@ -13,9 +13,11 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** O visor verde. Só desenha; quem manda é a RetroActivity. */
@@ -38,7 +40,25 @@ final class VisorView extends View {
         }
     }
 
-    interface AoTocar { void item(int indice); }
+    /** Botão desenhado dentro do visor. */
+    static final class Acao {
+        final String nome;
+        final Runnable fazer;
+
+        Acao(String nome, Runnable fazer) {
+            this.nome = nome;
+            this.fazer = fazer;
+        }
+    }
+
+    interface AoTocar {
+        void item(int indice);
+        void toqueEsquerda();
+        void toqueDireita();
+        void toqueCorpo();
+        /** Direção do dedo: -1, 0 ou 1 em cada eixo. */
+        void arrastar(int x, int y);
+    }
 
     // conteúdo atual, preenchido pela RetroActivity
     String titulo = "", hora = "", dicaEsq = "", dicaDir = "";
@@ -50,6 +70,7 @@ final class VisorView extends View {
     boolean emGrade;
     int selecionado;
     Cobrinha jogo;
+    final List<Acao> acoes = new ArrayList<>();
 
     private final float u;
     private final AoTocar aoTocar;
@@ -57,6 +78,8 @@ final class VisorView extends View {
     private final RectF r = new RectF();
     private final Typeface media, negrito;
     private int primeiroVisivel;
+    private float toqueX, toqueY;
+    private boolean arrastou;
 
     VisorView(Context c, float u, Typeface media, Typeface negrito, AoTocar aoTocar) {
         super(c);
@@ -85,11 +108,36 @@ final class VisorView extends View {
         itens = null;
         emGrade = false;
         jogo = null;
+        acoes.clear();
     }
 
-    /** Área útil do visor, entre a barra de cima e as dicas de baixo. */
-    RectF area() {
-        return new RectF(20 * u, 46 * u, getWidth() - 20 * u, getHeight() - 46 * u);
+    /** Área útil do visor, entre a barra de cima e os botões de baixo. */
+    private RectF area() {
+        float fundo = getHeight() - (acoes.isEmpty() ? 52 : 98) * u;
+        return new RectF(20 * u, 46 * u, getWidth() - 20 * u, fundo);
+    }
+
+    private RectF botaoDaAcao(int i) {
+        float w = (getWidth() - 40 * u + 6 * u) / acoes.size(), y = getHeight() - 92 * u;
+        return new RectF(20 * u + i * w, y, 20 * u + (i + 1) * w - 6 * u, y + 40 * u);
+    }
+
+    /** Contorno que mostra que ali dá para tocar. */
+    private void botao(Canvas c, RectF b, String nome, float tam) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.6f * u);
+        c.drawRoundRect(b, 6 * u, 6 * u, p);
+        p.setStyle(Paint.Style.FILL);
+        linha(c, nome, b.centerX(), b.centerY() / u, tam, Paint.Align.CENTER, media);
+    }
+
+    private void dica(Canvas c, String nome, boolean esquerda) {
+        if (nome.isEmpty()) return;
+        p.setTypeface(media);
+        p.setTextSize(15 * u);
+        float w = p.measureText(nome) + 18 * u, h = getHeight();
+        float x = esquerda ? 18 * u : getWidth() - 18 * u - w;
+        botao(c, new RectF(x, h - 46 * u, x + w, h - 17 * u), nome, 15);
     }
 
     @Override
@@ -107,9 +155,12 @@ final class VisorView extends View {
         }
         linha(c, titulo, w / 2, 29, 15, Paint.Align.CENTER, media);
         linha(c, hora, w - 20 * u, 29, 15, Paint.Align.RIGHT, media);
-        float base = h / u - 30;
-        linha(c, dicaEsq, 20 * u, base, 15, Paint.Align.LEFT, media);
-        linha(c, dicaDir, w - 20 * u, base, 15, Paint.Align.RIGHT, media);
+        dica(c, dicaEsq, true);
+        dica(c, dicaDir, false);
+        for (int i = 0; i < acoes.size(); i++) {
+            String nome = acoes.get(i).nome;
+            botao(c, botaoDaAcao(i), nome, nome.length() == 1 ? 24 : 15);
+        }
 
         RectF a = area();
         c.save();
@@ -270,17 +321,58 @@ final class VisorView extends View {
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (itens == null || itens.isEmpty()) return false;
-        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-            RectF a = area();
-            if (a.contains(e.getX(), e.getY())) {
-                int cols = colunas(), visiveis = linhasVisiveis(a);
-                int col = (int) ((e.getX() - a.left) / (a.width() / cols));
-                int lin = (int) ((e.getY() - a.top) / (a.height() / visiveis)) + primeiroVisivel;
-                int i = lin * cols + Math.min(col, cols - 1);
-                if (i < itens.size()) aoTocar.item(i);
-            }
+        float x = e.getX(), y = e.getY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                toqueX = x;
+                toqueY = y;
+                arrastou = false;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                float dx = x - toqueX, dy = y - toqueY;
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 26 * u) break;
+                arrastou = true;
+                toqueX = x;
+                toqueY = y;
+                if (Math.abs(dx) > Math.abs(dy)) aoTocar.arrastar(dx > 0 ? 1 : -1, 0);
+                else aoTocar.arrastar(0, dy > 0 ? 1 : -1);
+                break;
+            case MotionEvent.ACTION_UP:
+                if (!arrastou) tocar(x, y);
+                break;
+            default:
+                break;
         }
         return true;
+    }
+
+    private void tocar(float x, float y) {
+        if (y > getHeight() - 50 * u) {
+            if (x < getWidth() / 2f && !dicaEsq.isEmpty()) sentir(aoTocar::toqueEsquerda);
+            else if (x >= getWidth() / 2f && !dicaDir.isEmpty()) sentir(aoTocar::toqueDireita);
+            return;
+        }
+        for (int i = 0; i < acoes.size(); i++) {
+            if (botaoDaAcao(i).contains(x, y)) {
+                sentir(acoes.get(i).fazer);
+                return;
+            }
+        }
+        RectF a = area();
+        if (!a.contains(x, y)) return;
+        if (itens == null) {
+            aoTocar.toqueCorpo();
+            return;
+        }
+        int cols = colunas(), visiveis = linhasVisiveis(a);
+        int col = Math.min(cols - 1, (int) ((x - a.left) / (a.width() / cols)));
+        int lin = (int) ((y - a.top) / (a.height() / visiveis)) + primeiroVisivel;
+        int i = lin * cols + col;
+        if (i < itens.size()) sentir(() -> aoTocar.item(i));
+    }
+
+    private void sentir(Runnable acao) {
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        acao.run();
     }
 }

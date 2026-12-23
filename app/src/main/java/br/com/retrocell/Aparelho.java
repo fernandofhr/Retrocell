@@ -20,8 +20,7 @@ final class Aparelho {
     static final int FUNDO = 0xFF27405E;
     private static final int TINTA = 0xFF14202E;
 
-    interface Comandos {
-        void item(int indice);
+    interface Comandos extends VisorView.AoTocar {
         void ok();
         void mover(int x, int y);
         /** Tecla numérica, ou letra quando o teclado completo está aberto. */
@@ -70,7 +69,7 @@ final class Aparelho {
         corpo.addView(nome, linha(30, 0));
 
         moldura = new FrameLayout(c);
-        visor = new VisorView(c, u, media, negrito, cmd::item);
+        visor = new VisorView(c, u, media, negrito, cmd);
         moldura.addView(visor);
         LinearLayout.LayoutParams lv = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         lv.topMargin = px(6);

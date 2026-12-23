@@ -489,6 +489,37 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
     }
 
     @Override
+    public void toqueEsquerda() {
+        ok();
+    }
+
+    @Override
+    public void toqueDireita() {
+        if (tela == Tela.INICIO) verde();
+        else voltar();
+    }
+
+    @Override
+    public void toqueCorpo() {
+        if (tela == Tela.INICIO || tela == Tela.COBRA) ok();
+    }
+
+    @Override
+    public void arrastar(int x, int y) {
+        if (tela == Tela.COBRA) mover(x, y);
+        else if (tela == Tela.CONTATOS) mover(0, -y);
+    }
+
+    private VisorView.Acao conta(String nome, char op) {
+        return new VisorView.Acao(nome, () -> {
+            if (op == ',') calculadora.virgula();
+            else if (op == '%') calculadora.porcento();
+            else calculadora.operacao(op);
+            mostrar();
+        });
+    }
+
+    @Override
     public void vermelho() {
         ir(Tela.INICIO);
     }
@@ -697,7 +728,8 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.corpoCentralizado = true;
                 visor.grande = numero.isEmpty() ? "_" : numero;
                 visor.corpo = !status.isEmpty() ? status : numero.isEmpty() ? "Digite o número" : "";
-                visor.rodape = "Seta para baixo: contatos\nSeta para o lado: viva-voz " + (config.vivaVoz() ? "LIGADO" : "desligado");
+                visor.acoes.add(new VisorView.Acao("Contatos", () -> mover(0, 1)));
+                visor.acoes.add(new VisorView.Acao(config.vivaVoz() ? "Viva-voz: sim" : "Viva-voz: não", () -> mover(1, 0)));
                 visor.dicaEsq = "OK Ligar";
                 break;
             case CONTATOS:
@@ -722,7 +754,7 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.corpoCentralizado = true;
                 visor.grande = numero.isEmpty() ? "_" : numero;
                 visor.corpo = "Para quem?";
-                visor.rodape = "Seta para baixo: contatos";
+                visor.acoes.add(new VisorView.Acao("Contatos", () -> mover(0, 1)));
                 visor.dicaEsq = "OK Continuar";
                 break;
             case SMS_ESCREVER:
@@ -739,7 +771,12 @@ public final class RetroActivity extends Activity implements Aparelho.Comandos {
                 visor.grande = calculadora.visor();
                 visor.tamanhoGrande = visor.grande.length() > 11 ? 28 : 42;
                 visor.corpo = calculadora.conta();
-                visor.rodape = "↑ +     ↓ −     → ×     ← ÷\nTecla * vírgula   Tecla # %";
+                visor.acoes.add(conta("+", '+'));
+                visor.acoes.add(conta("−", '-'));
+                visor.acoes.add(conta("×", 'x'));
+                visor.acoes.add(conta("÷", '/'));
+                visor.acoes.add(conta(",", ','));
+                visor.acoes.add(conta("%", '%'));
                 visor.dicaEsq = "OK =";
                 break;
             case COBRA:
